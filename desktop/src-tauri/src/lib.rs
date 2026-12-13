@@ -2835,7 +2835,7 @@ fn agent_login_shell_env() -> &'static Vec<(String, String)> {
             if !missing.is_empty() {
                 let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
                 let script = missing.iter()
-                    .map(|k| format!("printf '%s\t%s\n' '{0}' "${0}"", k))
+                    .map(|k| format!("printf '%s\\t%s\\n' '{}' \"${}\"", k, k))
                     .collect::<Vec<_>>().join("; ");
                 if let Ok(mut child) = std::process::Command::new(&shell)
                     .args(["-lc", &script])
