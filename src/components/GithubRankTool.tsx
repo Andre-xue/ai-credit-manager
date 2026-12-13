@@ -5,12 +5,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Star, GitFork, RefreshCw, Copy, Download, ExternalLink, Search, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import {
   RANK_PLATS, RANK_CATS, filterRank, rankPage, fetchRankItems, loadRankCache, isCacheToday,
-  assetArch, groupAssets, installSteps, seedRankItems, SEED_DATE,
+  assetArch, assetPlatLabel, assetPurpose, groupAssets, installSteps, seedRankItems, SEED_DATE,
   type RankItem, type RankPlat,
 } from '../core/githubRank'
 import { openExternal } from '../core/openExternal'
 import { ReadmeView } from './ReadmeView'
-import { fetchReadme, extractDockerCommands } from '../core/readme'
+import { fetchReadme, extractInstallCommands } from '../core/readme'
 
 const PLAT_NAME: Record<RankPlat, string> = { windows: 'Windows', macos: 'macOS', linux: 'Linux', android: '安卓', ios: 'iOS', docker: 'Docker' }
 const fmt = (n: number) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
@@ -121,23 +121,24 @@ function RankDetail({ item, notify, onBack }: { item: RankItem; notify: (m: stri
   const inst = installSteps(item, instPlat)
   const repoUrl = `https://github.com/${item.repo}`
   const groups = groupAssets(rel?.assets ?? [])
-  const [dockerCmds, setDockerCmds] = useState<string[] | null>(null)
-  const [dockerErr, setDockerErr] = useState('')
+  // 作者 README 该平台真安装命令（624：删通用 git clone，只留作者命令）
+  const [instCmds, setInstCmds] = useState<Partial<Record<RankPlat, string[]>>>({})
+  const [instErr, setInstErr] = useState('')
   useEffect(() => {
-    if (tab !== 'addr' || instPlat !== 'docker' || dockerCmds !== null) return
+    if (tab !== 'addr' || instCmds[instPlat] !== undefined) return
     let dead = false
     void (async () => {
       for (const lang of ['en', 'zh'] as const) {
         try {
           const r = await fetchReadme(item.repo, lang, item.defaultBranch)
-          const cmds = extractDockerCommands(r.text)
-          if (!dead && cmds.length) { setDockerCmds(cmds); return }
+          const cmds = extractInstallCommands(r.text, instPlat)
+          if (!dead && cmds.length) { setInstCmds(s => ({ ...s, [instPlat]: cmds })); return }
         } catch { /* 换另一种语言再找 */ }
       }
-      if (!dead) setDockerCmds([])
-    })().catch(e => { if (!dead) setDockerErr(e instanceof Error ? e.message : String(e)) })
+      if (!dead) setInstCmds(s => ({ ...s, [instPlat]: [] }))
+    })().catch(e => { if (!dead) setInstErr(e instanceof Error ? e.message : String(e)) })
     return () => { dead = true }
-  }, [tab, instPlat, item.repo, item.defaultBranch, dockerCmds])
+  }, [tab, instPlat, item.repo, item.defaultBranch, instCmds])
 
   return (
     <div className="gr-page">
@@ -174,7 +175,7 @@ function RankDetail({ item, notify, onBack }: { item: RankItem; notify: (m: stri
           <div className="gr-downloads">
             <b>最新版{rel ? ` ${rel.tag}（${rel.publishedAt.slice(0, 10)}）` : ''}</b>
             {rel === undefined && <span className="gr-note">下载信息随每日数据更新，点上方 releases 链接直达。</span>}
-            {rel === null && <span className="gr-note">该项目未发 Release，按下方平台页源码安装。</span>}
+            {rel === null && <span className="gr-note">该项目未发 Release，按下方平台页作者安装命令安装。</span>}
             {rel && rel.assets.length === 0 && <span className="gr-note">最新版无安装包附件，点 releases 链接查看。</span>}
           </div>
           <div className="gr-inst-plats" role="tablist" aria-label="安装平台">
@@ -191,29 +192,24 @@ function RankDetail({ item, notify, onBack }: { item: RankItem; notify: (m: stri
                 <div className="gr-assets">{groups.byPlat[instPlat].map(a => (
                   <button key={a.name} className="gr-asset" onClick={() => void openExternal(a.url)}>
                     <Download size={14} /> {a.name}
-                    <em>{[PLAT_NAME[instPlat], assetArch(a.name), fmtSize(a.size)].filter(Boolean).join(' · ')}</em>
+                    <em>{[assetPurpose(a.name), assetPlatLabel(a.name), assetArch(a.name), fmtSize(a.size)].filter(Boolean).join(' · ')}</em>
                   </button>
                 ))}</div>
               ) : <span className="gr-note">最新版没有 {PLAT_NAME[instPlat]} 安装包{rel ? '' : '（或未发 Release）'}，按下方方法安装。</span>
             )}
-            {instPlat === 'docker' && (
-              dockerErr
-                ? <span className="gr-note">README 拉取失败（{dockerErr}），Docker 部署方法见仓库 README。</span>
-                : dockerCmds === null
-                  ? <span className="gr-note">正在从作者 README 提取 Docker 部署命令…</span>
-                  : dockerCmds.length === 0
-                    ? <span className="gr-note">作者 README 未提供 Docker 部署方法（无 docker run / compose 命令），不编造镜像。</span>
-                    : dockerCmds.map(c => (
+            {inst.steps.map(s => <p key={s}>{s}</p>)}
+            {inst.supported && instPlat !== 'android' && instPlat !== 'ios' && (
+              instErr
+                ? <span className="gr-note">README 拉取失败（{instErr}），安装命令见仓库 README。</span>
+                : instCmds[instPlat] === undefined
+                  ? <span className="gr-note">正在从作者 README 提取 {PLAT_NAME[instPlat]} 安装命令…</span>
+                  : instCmds[instPlat]!.length === 0
+                    ? <span className="gr-note">作者 README 未提供 {PLAT_NAME[instPlat]} 安装命令{instPlat === 'docker' ? '（无 docker run / compose），不编造镜像' : '，下载上方安装包即可'}。</span>
+                    : instCmds[instPlat]!.map(c => (
                       <div key={c} className="gr-cmd"><code>{c}</code>
                         <button className="btn sm ghost" onClick={() => void copy(c)}><Copy size={13} /> 复制</button>
                       </div>
                     ))
-            )}
-            {inst.steps.map(s => <p key={s}>{s}</p>)}
-            {inst.command && (
-              <div className="gr-cmd"><code>{inst.command}</code>
-                <button className="btn sm ghost" onClick={() => void copy(inst.command!)}><Copy size={13} /> 复制</button>
-              </div>
             )}
           </div>
           {groups.misc.length > 0 && (
@@ -221,7 +217,7 @@ function RankDetail({ item, notify, onBack }: { item: RankItem; notify: (m: stri
               <summary>校验 / 其他文件（{groups.misc.length}）</summary>
               <div className="gr-assets">{groups.misc.map(a => (
                 <button key={a.name} className="gr-asset" onClick={() => void openExternal(a.url)}>
-                  <Download size={14} /> {a.name} <em>{[assetArch(a.name), fmtSize(a.size)].filter(Boolean).join(' · ')}</em>
+                  <Download size={14} /> {a.name} <em>{[assetPurpose(a.name), assetPlatLabel(a.name), assetArch(a.name), fmtSize(a.size)].filter(Boolean).join(' · ')}</em>
                 </button>
               ))}</div>
             </details>

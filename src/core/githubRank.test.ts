@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { RANK_CATALOG, RANK_CATS, filterRank, rankPage, mergeGh, assetPlat, installSteps, isCacheToday, parseStarsFile, seedRankItems, STARS_URL, groupAssets, assetArch, isMiscAsset } from './githubRank'
+import { RANK_CATALOG, RANK_CATS, filterRank, rankPage, mergeGh, assetPlat, assetPlatLabel, assetPurpose, installSteps, isCacheToday, parseStarsFile, seedRankItems, STARS_URL, groupAssets, assetArch, isMiscAsset } from './githubRank'
 
 describe('githubRank 621', () => {
   it('目录覆盖14类且每类有项目', () => {
@@ -23,7 +23,23 @@ describe('githubRank 621', () => {
     expect(assetPlat('source.tar.gz')).toBeNull()
     const macOnly = mergeGh(RANK_CATALOG.find(s => s.repo === 'iina/iina')!)
     expect(installSteps(macOnly, 'windows').supported).toBe(false)
-    expect(installSteps(macOnly, 'macos').command).toContain('git clone')
+    // 624 平台页删通用 git clone，只留作者真安装命令（extractInstallCommands）
+    expect(JSON.stringify(installSteps(macOnly, 'macos'))).not.toContain('git clone')
+  })
+  it('624 下载用途标注+darwin明示macOS+推荐包排前', () => {
+    expect(assetPurpose('Ollama.dmg')).toContain('推荐安装')
+    expect(assetPurpose('app-win-x64.zip')).toContain('解压版')
+    expect(assetPurpose('ollama-darwin-arm64.tgz')).toContain('命令行版')
+    expect(assetPurpose('setup.exe')).toContain('安装程序')
+    expect(assetPurpose('app-portable.exe')).toContain('便携版')
+    expect(assetPurpose('source.tar.gz')).toContain('源码')
+    expect(assetPlat('ollama-darwin-arm64.tgz')).toBe('macos')
+    expect(assetPlat('tool-windows-amd64.zip')).toBe('windows')
+    expect(assetPlat('tool-linux-arm64.tar.gz')).toBe('linux')
+    expect(assetPlatLabel('ollama-darwin-arm64.tgz')).toBe('macOS（darwin）')
+    const a = (name: string) => ({ name, url: 'u', size: 1 })
+    const g = groupAssets([a('app-darwin-arm64.tgz'), a('app-macos-arm64.zip'), a('Ollama.dmg')])
+    expect(g.byPlat.macos.map(x => x.name)).toEqual(['Ollama.dmg', 'app-macos-arm64.zip', 'app-darwin-arm64.tgz'])
   })
   it('623 stars.json 解析与 raw 地址（不直连 API）', () => {
     expect(STARS_URL).toContain('raw.githubusercontent.com')

@@ -245,10 +245,59 @@ export function assetPlat(name: string): RankPlat | null {
   if (isMiscAsset(n)) return null
   if (/\.(apk|aab)$/.test(n) || n.includes('android')) return 'android'
   if (/\.ipa$/.test(n) || /(^|[-_.])ios([-_.]|$)/.test(n)) return 'ios'
-  if (/\.(exe|msi)$/.test(n) || n.includes('windows') || /(^|[-_.])win(32|64)?([-_.]|$)/.test(n)) return 'windows'
+  // darwin 就是 macOS（tgz/zip 命令行包也归 macOS 页，不进折叠区）
   if (/\.(dmg|pkg)$/.test(n) || n.includes('macos') || n.includes('darwin') || n.includes('osx') || /(^|[-_.])mac([-_.]|$)/.test(n)) return 'macos'
-  if (/\.(appimage|deb|rpm|flatpak|snap)$/.test(n) || n.includes('linux')) return 'linux'
+  if (/\.(exe|msi)$/.test(n) || n.includes('windows') || /(^|[-_.])win(32|64)?([-_.]|$)/.test(n)) return 'windows'
+  if (/\.(appimage|deb|rpm|flatpak|snap|pacman)$/.test(n) || n.includes('linux')) return 'linux'
   return null
+}
+
+/** 平台明示名：文件名写 darwin 的标 macOS（darwin），不让用户猜 */
+export function assetPlatLabel(name: string): string | null {
+  const n = name.toLowerCase()
+  if (n.includes('darwin')) return 'macOS（darwin）'
+  const p = assetPlat(name)
+  return p ? ({ windows: 'Windows', macos: 'macOS', linux: 'Linux', android: '安卓', ios: 'iOS', docker: 'Docker' } as Record<RankPlat, string>)[p] : null
+}
+
+/** 下载用途标注：一眼分清推荐安装/解压版/命令行版，不用猜扩展名 */
+export function assetPurpose(name: string): string {
+  const n = name.toLowerCase()
+  if (isMiscAsset(n)) return '校验文件'
+  if (/portable/.test(n)) return '便携版（免安装）'
+  if (/\.dmg$/.test(n)) return '推荐安装（拖入应用程序）'
+  if (/\.pkg$/.test(n)) return '安装包（双击安装）'
+  if (/\.msi$/.test(n)) return '安装包（双击安装）'
+  if (/\.exe$/.test(n)) return /(setup|installer|install)/.test(n) ? '安装程序（双击安装）' : '可执行文件（双击运行）'
+  if (/\.appimage$/.test(n)) return '免安装（加执行权限直接运行）'
+  if (/\.deb$/.test(n)) return 'Debian/Ubuntu 安装包'
+  if (/\.rpm$/.test(n)) return 'Fedora/RHEL 安装包'
+  if (/\.flatpak$/.test(n)) return 'Flatpak 安装包'
+  if (/\.snap$/.test(n)) return 'Snap 安装包'
+  if (/\.pacman$/.test(n)) return 'Arch 安装包'
+  if (/\.apk$/.test(n)) return '安卓安装包（直装）'
+  if (/\.aab$/.test(n)) return '应用商店包（不能直装）'
+  if (/\.ipa$/.test(n)) return 'iOS 包（需签名/侧载）'
+  if (/\.spk$/.test(n)) return '群晖套件包'
+  if (/\.fpk$/.test(n)) return '飞牛套件包'
+  if (/\.whl$/.test(n)) return 'Python 包（pip 安装）'
+  if (/\.jar$/.test(n)) return 'Java 包（java -jar 运行）'
+  if (/\.(zip|7z)$/.test(n)) return '解压版（免安装）'
+  if (/\.(tar\.gz|tgz|tar\.xz|tar\.bz2)$/.test(n)) {
+    return assetPlat(name) ? '命令行版（解压运行）' : '源码/压缩包'
+  }
+  if (!/\.[a-z0-9]+$/.test(n)) return '命令行可执行文件'
+  return '下载文件'
+}
+
+/** 推荐包排前：安装包 > 免安装 > 解压/命令行版 */
+function assetRank(name: string): number {
+  const p = assetPurpose(name)
+  if (p.startsWith('推荐') || p.startsWith('安装') || p.includes('安装包（') || p.includes('安装程序')) return 0
+  if (p.startsWith('免安装') || p.startsWith('便携') || p.includes('直装')) return 1
+  if (p.startsWith('解压')) return 2
+  if (p.startsWith('命令行')) return 3
+  return 4
 }
 
 export interface AssetGroups {
@@ -267,20 +316,23 @@ export function groupAssets(assets: ReleaseAsset[]): AssetGroups {
     if (plat) byPlat[plat].push(a)
     else misc.push(a)
   }
+  for (const p of Object.keys(byPlat) as RankPlat[]) byPlat[p].sort((x, y) => assetRank(x.name) - assetRank(y.name))
   return { byPlat, misc }
 }
 
-/** 分平台安装方法：有官方包走下载直链，没有就明示源码/商店路径，命令可复制 */
-export function installSteps(item: RankItem, plat: RankPlat): { supported: boolean; steps: string[]; command?: string } {
+/**
+ * 分平台安装说明（624：删通用 git clone 源码命令——那不是安装；
+ * 命令只显示作者 README 里该平台的真安装命令，见 extractInstallCommands）。
+ */
+export function installSteps(item: RankItem, plat: RankPlat): { supported: boolean; steps: string[] } {
   const supported = item.plats.includes(plat)
-  const clone = `git clone https://github.com/${item.repo}.git`
   if (!supported) return { supported, steps: ['该项目暂无此平台官方版，不提供假下载；可看仓库 README 是否有社区移植。'] }
   switch (plat) {
     case 'docker': return { supported, steps: ['下方为作者 README 里的实际 Docker 部署命令。'] }
-    case 'android': return { supported, steps: ['优先在地址页下载 APK 直链安装；或到应用商店搜项目名。', '安装时允许「未知来源」后打开即可。'] }
-    case 'ios': return { supported, steps: ['iOS 版通常走 App Store / TestFlight，地址页有包才可直装。', '在 App Store 搜项目名认准开发者。'] }
-    case 'macos': return { supported, steps: ['地址页下载 dmg/pkg 安装包，拖进应用程序。', '首次打开被拦：右键图标选「打开」。'], command: clone }
-    case 'windows': return { supported, steps: ['地址页下载 exe/msi 安装包，双击安装。', '便携版 zip 解压后直接运行。'], command: clone }
-    case 'linux': return { supported, steps: ['地址页下载 AppImage/deb/rpm，或用发行版包管理器。', 'AppImage 需先加可执行权限。'], command: clone }
+    case 'android': return { supported, steps: ['优先下载上方 APK 直链安装；或到应用商店搜项目名。', '安装时允许「未知来源」后打开即可。'] }
+    case 'ios': return { supported, steps: ['iOS 版通常走 App Store / TestFlight，有包才可直装。', '在 App Store 搜项目名认准开发者。'] }
+    case 'macos': return { supported, steps: ['优先下载上方 dmg（推荐安装），拖进应用程序；zip/tgz 为解压版/命令行版。', '首次打开被拦：右键图标选「打开」。'] }
+    case 'windows': return { supported, steps: ['优先下载上方 exe/msi 安装程序双击安装；zip 为解压版免安装。'] }
+    case 'linux': return { supported, steps: ['按发行版选上方 deb/rpm/AppImage；tgz 为命令行版解压运行。', 'AppImage 需先加可执行权限。'] }
   }
 }

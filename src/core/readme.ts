@@ -89,17 +89,34 @@ export async function fetchReadme(repo: string, lang: 'zh' | 'en', defaultBranch
 }
 
 // ---- 机翻：代码块/HTML/徽章图片等非散文块占位保护，只译散文，结构不乱 ----
-const PLACEHOLDER = (i: number) => `⟦BLOCK${i}⟧`
+// 624：旧占位 ⟦BLOCK0⟧ 会被机翻改写成 〖区块0〗 还原不回（图标/代码块泄漏占位符）。
+// 改无意义字母数字串 [[acmblk0]]（机翻通常原样抄），还原宽容认全半角括号/空格/
+// 全角数字/旧格式 〖区块N〗；占位被机翻吞掉时把原块兜底补回文末，不丢内容。
+const PLACEHOLDER = (i: number) => `[[acmblk${i}]]`
+const PLACEHOLDER_RE = /^\[\[acmblk\d+\]\]$/
 
-export function prepareForTranslate(text: string): { doc: string; blocks: string[] } {
+/** 专有名词不译（Windows 曾被译成「窗口」、Ollama 译成「奥拉马」），占位保护 */
+export const PROTECTED_TERMS = [
+  'Windows', 'macOS', 'MacOS', 'Linux', 'Android', 'iOS', 'Docker', 'GitHub', 'GitLab',
+  'Ubuntu', 'Debian', 'Kubernetes', 'Homebrew', 'Electron', 'Tauri', 'Flutter',
+  'JavaScript', 'TypeScript', 'Node.js', 'Python', 'Kotlin', 'Swift', 'Rust',
+  'Chrome', 'Firefox', 'Safari', 'VS Code', 'Visual Studio Code',
+] as const
+
+export function prepareForTranslate(text: string, extraTerms: string[] = []): { doc: string; blocks: string[] } {
   const blocks: string[] = []
   const stash = (s: string) => { blocks.push(s); return PLACEHOLDER(blocks.length - 1) }
+  // 专有名词（含仓库名，如 ollama→Ollama）大小写不敏感整词保护，长词优先
+  const terms = [...new Set([...extraTerms, ...PROTECTED_TERMS].filter(t => t.trim().length >= 2))]
+    .sort((a, b) => b.length - a.length)
+  const termRe = new RegExp(
+    `(?<![A-Za-z0-9_])(${terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![A-Za-z0-9_])`, 'gi')
   // 代码块整块保护
   let doc = text.replace(/```[\s\S]*?(?:```|$)/g, m => `\n\n${stash(m)}\n\n`)
   // 逐段判断：纯 HTML/图片徽章/链接行/分隔线保护，其余散文保护行内代码与链接目标后送译
   doc = doc.split(/\n\s*\n/).map(para => {
     const t = para.trim()
-    if (!t || /^⟦BLOCK\d+⟧$/.test(t)) return para
+    if (!t || PLACEHOLDER_RE.test(t)) return para
     const lines = t.split('\n')
     const nonProse = lines.every(l => {
       const s = l.trim()
@@ -107,16 +124,32 @@ export function prepareForTranslate(text: string): { doc: string; blocks: string
         || /^(-{3,}|\*{3,}|_{3,})$/.test(s) || /^\|?[\s:|-]+\|?$/.test(s)
     })
     if (nonProse) return stash(para)
+    // 先保护行内代码/链接目标/裸 URL，再保护专有名词（占位符本身不含词表词，不会被二次命中）
     return para
       .replace(/`[^`\n]+`/g, m => stash(m))
       .replace(/(\]\()([^)\s]+)(\))/g, (_, a, u, b) => `${a}${stash(u)}${b}`)
       .replace(/https?:\/\/[^\s)]+/g, m => stash(m))
+      .replace(termRe, m => stash(m))
   }).join('\n\n')
   return { doc, blocks }
 }
 
+const toHalfDigits = (s: string) => s.replace(/[０-９]/g, c => String(c.charCodeAt(0) - 0xff10))
+
 export function restoreTranslated(doc: string, blocks: string[]): string {
-  return doc.replace(/⟦\s*BLOCK\s*(\d+)\s*⟧/g, (_, i) => blocks[Number(i)] ?? '')
+  const used = new Set<number>()
+  // 宽容还原：[[acmblk0]] / 【acmblk 0】/ 〖区块12〗/ ⟦BLOCK0⟧ / 全角数字 / 多余空格
+  const out = doc.replace(
+    /[\[【〖⟦〈（(]{1,2}\s*(?:acmblk|acm|block|区块|块)\s*[-_ ]?\s*([0-9０-９]+)\s*[\]】〗⟧〉）)]{1,2}|\bacmblk\s*[-_]?\s*([0-9０-９]+)\b/gi,
+    (m, a: string | undefined, b: string | undefined) => {
+      const i = Number(toHalfDigits(a ?? b ?? ''))
+      if (!Number.isInteger(i) || i < 0 || i >= blocks.length) return m
+      used.add(i)
+      return blocks[i]
+    })
+  // 还原失败兜底：占位被机翻吞掉的原块补回文末（图标/代码不丢），已还原的不重复
+  const missing = blocks.filter((_, i) => !used.has(i))
+  return missing.length ? `${out.trimEnd()}\n\n${missing.join('\n\n')}` : out
 }
 
 function hashText(s: string): string {
@@ -126,7 +159,8 @@ function hashText(s: string): string {
 }
 
 export interface ReadmeTranslation { text: string; at: number; fromCache: boolean; engine: string }
-const zhCacheKey = (repo: string) => `acm.readmeZh.v1.${repo.toLowerCase()}`
+// 624 占位格式更换，旧译文缓存（含泄漏的 〖区块N〗）整批作废
+const zhCacheKey = (repo: string) => `acm.readmeZh.v2.${repo.toLowerCase()}`
 
 /**
  * 英文 README 机翻中文：分段走免费通道（Google 免费端点，块 1800 字），
@@ -144,7 +178,8 @@ export async function translateReadme(
       if (c.hash === hash && c.text) return { text: c.text, at: c.at, fromCache: true, engine: c.engine ?? '免费通道' }
     }
   } catch { /* 缓存读失败照常机翻 */ }
-  const { doc, blocks } = prepareForTranslate(sourceText)
+  const repoName = repo.split('/').pop() ?? ''
+  const { doc, blocks } = prepareForTranslate(sourceText, repoName ? [repoName] : [])
   // 先 Google 免费端点，失败切 MyMemory 免费接口（块 450 字）；都失败抛错只显原文
   let translated: string; let engine = 'Google 免费翻译'
   try {
@@ -202,4 +237,58 @@ export function extractDockerCommands(text: string): string[] {
   // 行内代码里的命令
   for (const m of text.matchAll(/`(docker(?:-compose|\s+compose|\s+run|\s+pull)\b[^`]*)`/g)) push(m[1])
   return cmds.slice(0, 6)
+}
+
+export type InstallPlat = 'windows' | 'macos' | 'linux' | 'android' | 'ios' | 'docker'
+
+/**
+ * 从作者 README 提取该平台真安装命令（624）：按代码块上方最近的平台标题归类
+ * （如 ollama 的 macOS/Windows/Linux 三节各一条），无标题时按命令本身认
+ * （brew→macOS、winget/choco/scoop/irm→Windows、apt/dnf/pacman→Linux、
+ * pip/npm/cargo 等跨平台三端都给）。git clone 源码命令一律排除——那不是安装。
+ * 只提取原文不编造；没有返回空数组，界面明示作者未提供。
+ */
+export function extractInstallCommands(text: string, plat: InstallPlat): string[] {
+  if (plat === 'docker') return extractDockerCommands(text)
+  if (plat === 'android' || plat === 'ios') return []
+  const out: string[] = []
+  const seen = new Set<string>()
+  const push = (c: string) => { const t = c.trim(); if (t && !seen.has(t)) { seen.add(t); out.push(t) } }
+  const headingPlat = (h: string): InstallPlat | null => {
+    const s = h.toLowerCase()
+    if (/(macos|mac os|darwin|osx)/.test(s)) return 'macos'
+    if (/(windows|win32|win64)/.test(s)) return 'windows'
+    if (/linux/.test(s)) return 'linux'
+    return null
+  }
+  const cmdPlats = (cmd: string): InstallPlat[] => {
+    const c = cmd.toLowerCase()
+    if (/^(brew|sudo installer|xattr)\b/.test(c)) return ['macos']
+    if (/^(winget|choco|scoop|irm|iex|powershell)\b/.test(c) || /install\.ps1/.test(c)) return ['windows']
+    if (/^(sudo )?(apt|apt-get|dnf|yum|pacman|zypper|snap|flatpak|apk add)\b/.test(c)) return ['linux']
+    if (/^(pipx?|uv tool|npm|pnpm|yarn|cargo|go|gem|dotnet tool)\b.*\b(install|add|-g)\b/.test(c)) return ['windows', 'macos', 'linux']
+    if (/^(curl|wget)\b.*\|\s*(sudo )?(sh|bash)\b/.test(c)) return ['macos', 'linux']
+    return []
+  }
+  const isInstallCmd = (cmd: string) => cmdPlats(cmd).length > 0 && !/^git clone\b/.test(cmd.toLowerCase())
+  let heading: InstallPlat | null = null
+  let inFence = false
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i]
+    if (/^```/.test(raw.trim())) { inFence = !inFence; continue }
+    if (!inFence) {
+      const h = raw.match(/^#{1,6}\s+(.*)/)
+      if (h) heading = headingPlat(h[1])
+      continue
+    }
+    let cmd = raw.trim().replace(/^\$\s*/, '')
+    if (!cmd || cmd.startsWith('#')) continue
+    while (cmd.endsWith('\\') && i + 1 < lines.length) { i++; cmd += '\n' + lines[i].trim() }
+    if (!isInstallCmd(cmd)) continue
+    // 有平台标题按标题归（ollama 三节同形命令各归各平台），无标题按命令本身认
+    const plats = heading ? [heading] : cmdPlats(cmd)
+    if (plats.includes(plat)) push(cmd)
+  }
+  return out.slice(0, 6)
 }
