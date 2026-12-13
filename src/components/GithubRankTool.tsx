@@ -51,15 +51,16 @@ export function GithubRankTool({ notify, onBack }: { notify: (m: string) => void
   return (
     <div className="gr-page">
       <div className="gr-head">
+        <button className="gr-icon-btn gr-refresh-btn" disabled={busy} title="刷新星数" aria-label="刷新星数" onClick={() => void refresh(true)}>
+          {busy ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}
+        </button>
         <button className="btn sm ghost" onClick={onBack}><ArrowLeft size={14} /> 返回</button>
         <h3>开源排行</h3>
         <span className="gr-updated">
           {busy ? '更新中…' : updatedAt ? `数据更新于 ${new Date(updatedAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}` : `内置数据 ${SEED_DATE}`}
         </span>
+        <span className="gr-head-spacer" />
         <SearchToggle value={query} placeholder="搜项目…" label="搜项目" onChange={v => pick(() => setQuery(v))} />
-        <button className="gr-icon-btn" disabled={busy} title="刷新星数" aria-label="刷新星数" onClick={() => void refresh(true)}>
-          {busy ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}
-        </button>
       </div>
       {note && <div className="gr-note">{note}</div>}
       <div className="gr-plats chip-grid-plats" role="tablist" aria-label="平台">

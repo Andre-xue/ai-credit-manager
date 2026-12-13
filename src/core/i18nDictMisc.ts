@@ -15,6 +15,9 @@ export const PART_MISC: Record<string, Partial<Record<Lang, string>>> = {
   '测自有账户平台需先在本页验证主密码': { 'zh-TW': '測自有帳戶平台需先在本頁驗證主密碼', en: 'Verify your master password on this page first to test your own account platform', ja: '自分のアカウントをテストするには先にマスターパスワードを確認してください', ko: '내 계정 플랫폼을 테스트하려면 먼저 마스터 비밀번호를 확인하세요' },
   '测活失败': { 'zh-TW': '測活失敗', en: 'Probe failed', ja: '疎通テストに失敗しました', ko: '활성 테스트 실패' },
   '测活无结果（该模型不走聊天测活或凭据不可用）': { 'zh-TW': '測活無結果（該模型不走聊天測活或憑據不可用）', en: 'No probe result (this model is not chat-probed or credentials are unavailable)', ja: 'テスト結果なし（チャット疎通対象外、または認証情報が使えません）', ko: '테스트 결과 없음(채팅 테스트 대상이 아니거나 자격 증명을 사용할 수 없음)' },
+  '该账户没有保存的 Key': { 'zh-TW': '該帳戶沒有保存的 Key', en: 'This account has no saved key', ja: 'このアカウントに保存されたキーがありません', ko: '이 계정에 저장된 키가 없습니다' },
+  '该模型不走聊天测活': { 'zh-TW': '該模型不走聊天測活', en: 'This model is not chat-probed', ja: 'このモデルはチャット疎通テスト対象外です', ko: '이 모델은 채팅 테스트 대상이 아닙니다' },
+  '凭据解密失败：保存的凭据已失效，请在本页输入主密码验证后重试': { 'zh-TW': '憑據解密失敗：保存的憑據已失效，請在本頁輸入主密碼驗證後重試', en: 'Credential decryption failed: the saved credential has expired. Verify your master password on this page and retry', ja: '認証情報の復号に失敗しました。保存済み認証情報が失効しています。マスターパスワードを確認して再試行してください', ko: '자격 증명 복호화에 실패했습니다. 저장된 자격 증명이 만료되었습니다. 마스터 비밀번호를 확인한 뒤 다시 시도하세요' },
   '测当前平台活跃状态': { 'zh-TW': '測目前平台活躍狀態', en: 'Probe current platform', ja: '現在のプラットフォームをテスト', ko: '현재 플랫폼 활성 테스트' },
   // ---- 通用（原 CloudLogin 段的两条仍被设置页等处共用，v0.1.562 摘段时保留） ----
   '处理中…': { 'zh-TW': '處理中…', en: 'Processing…', ja: '処理中…', ko: '처리 중…' },

@@ -4412,3 +4412,30 @@ html.pop-dragging .ai-model-pop {
 .ws-tool-desc, .ws-subtitle, .ws-tdesc, .settings-row-desc,
 .mail-modal-desc, .mail-method-desc, .plugin-desc, .sm-pkg-desc,
 .voice-unlock-desc { display: none !important; }
+
+/*635 平台小胶囊横排:覆盖旧 column 方向(整行根因),胶囊按内容宽横排换行*/
+.ai-model-sheet-plats{flex-direction:row;align-items:center}
+.ai-plat-chip{flex:0 1 auto;width:auto;max-width:100%}
+/*635 排行搜索/刷新左右对称同水平线:刷新最左/搜索最右,同尺寸*/
+.gr-head{flex-wrap:nowrap}
+.gr-head-spacer{flex:1;min-width:0}
+.gr-updated{margin-left:0;white-space:nowrap}
+.gr-head .gr-search-btn,.gr-head .gr-icon-btn{width:32px;height:32px;flex:none}
+.gr-head .gr-search{margin-left:0}
+/*635 胶囊文字不截断:去省略号,手机改列数保四字分类完整*/
+.chip-grid>*,.chip-grid-plats>.gr-tab,.gr-cat{overflow:visible;text-overflow:clip}
+@media (max-width:760px){
+ .gr-cats{grid-template-columns:repeat(5,minmax(0,1fr))}
+ .chip-grid-plats{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .gr-cat{font-size:12px;padding:6px 0}
+ .chip-grid-plats>.gr-tab{font-size:12px}
+ .gr-updated{display:none}
+}
+
+/*635 Skill胶囊文字完整:手机用途4列/公司3列,文字不截断*/
+@media (max-width:760px){
+ .sk-usage-row{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+ .sk-company-line{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+ .sk-region-row{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+ .chip-grid>*{font-size:12px}
+}

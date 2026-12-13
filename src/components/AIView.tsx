@@ -965,31 +965,31 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
   }
 
   /** 主动探测单个目标：分层——先列表接口验 Key/模型在不在，过关才发最小真请求测速 */
-  const probeOneTarget = async (t: ProbeTarget): Promise<void> => {
+  const probeOneTarget = async (t: ProbeTarget): Promise<string | null> => { // 635:返回未测原因,手动测活明示,不再静默无结果
     const opt = allOptionsRef.current.find(o => o.key === t.id)
     if (opt && !opt.account) {
       // 第一层：模型列表里在不在
       if (opt.upstream && !upstreamModels.some(m => m.source === opt.upstream && m.id === freeModelIdOf(opt))) {
         recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: 'model' })
-        return
+        return null
       }
       if (opt.apisFree && !apisFreeReady(apisFreeState)) {
         recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: 'other', failReason: '通道未开启或未测活' })
-        return
+        return null
       }
       if (opt.localModel && !localModels.includes(opt.localModel)) {
         recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: 'network', failReason: '本地服务未运行' })
-        return
+        return null
       }
       // 第二层：最小真请求
       if (opt.wbpool !== undefined) {
-        if (!opt.wbpool) { recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: 'other', failReason: '账号池暂无可用模型' }); return }
+        if (!opt.wbpool) { recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: 'other', failReason: '账号池暂无可用模型' }); return null }
         const t0 = Date.now()
         try {
           await poolChat(resolvePwd(), [{ role: 'user', content: 'Reply with OK' }], { model: opt.wbpool })
           recordProbeOutcome(t.id, { ok: true, ms: Date.now() - t0, source: 'active' })
         } catch (e) { const c = classifyProbeError(e); recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: c.kind, failReason: c.reason, rawError: c.rawError, retryAfterSec: c.retryAfterSec }) }
-        return
+        return null
       }
       if (opt.localModel) {
         const t0 = Date.now()
@@ -1006,7 +1006,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
             return vr.ok ? vr.text : null
           })
         } catch (e) { const c = classifyProbeError(e); recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: c.kind, failReason: c.reason, rawError: c.rawError, retryAfterSec: c.retryAfterSec }) }
-        return
+        return null
       }
       const r = await testFreeAiOption(toFreeAiOption(opt), 12000)
       if (r.ok) {
@@ -1015,26 +1015,26 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         // 原云端免费路线的流式真读图校验已随该路线于 v0.1.563 摘除。
       }
       else { const c = classifyProbeError(new Error(r.error || '测活失败')); recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: c.kind, failReason: c.reason, rawError: c.rawError, retryAfterSec: c.retryAfterSec }) }
-      return
+    return null
     }
     // 自有账户引擎：需要本次会话可用的凭据；没有凭据只吃被动数据，不在此报错
     const acct = accounts.find(a => a.id === t.accountId)
-    if (!acct?.encryptedKey) return
+    if (!acct?.encryptedKey) return '该账户没有保存的 Key'
     const pwd = resolvePwd()
-    if (!pwd) return
+    if (!pwd) return '测自有账户平台需先在本页验证主密码'
     const engineId = t.id.slice(`own:${acct.id}:`.length)
     // v0.1.527：生图/视频/语音/嵌入/重排模型不拿聊天请求冒烟（含手动单测）——
     // 如 GLM CogView 发 chat 只会换回报错并污染结论；这类模型只吃被动播种。
     const fnOfTarget = classifyModelFunction(acct.providerId, engineId).fn
-    if (fnOfTarget !== 'chat' && fnOfTarget !== 'vision') return
+    if (fnOfTarget !== 'chat' && fnOfTarget !== 'vision') return '该模型不走聊天测活'
     let key: string
-    try { key = await decryptSecret(acct.encryptedKey, pwd) } catch { return }
+    try { key = await decryptSecret(acct.encryptedKey, pwd) } catch { return '凭据解密失败：保存的凭据已失效，请在本页输入主密码验证后重试' }
     // 第一层：列表接口验 Key 有效与服务可达（拉不到才记失败）。
     // 注意：内置引擎目录与平台实时清单常不一致，「列表里没有」不等于模型不存在——
     // 真不存在由第二层真请求的 model_not_found 坐实，不在此误判（避免假不可用）。
     try {
       await fetchProviderModels(acct, key)
-    } catch (e) { const c = classifyProbeError(e); recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: c.kind, failReason: c.reason, rawError: c.rawError, retryAfterSec: c.retryAfterSec }); return }
+    } catch (e) { const c = classifyProbeError(e); recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: c.kind, failReason: c.reason, rawError: c.rawError, retryAfterSec: c.retryAfterSec }); return null }
     // 第二层：1-token 级真请求
     const t0 = Date.now()
     try {
@@ -1047,6 +1047,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         return vr.ok ? vr.text : null
       })
     } catch (e) { const c = classifyProbeError(e); recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: c.kind, failReason: c.reason, rawError: c.rawError, retryAfterSec: c.retryAfterSec }) }
+    return null
   }
   const probeOneTargetRef = useRef(probeOneTarget)
   probeOneTargetRef.current = probeOneTarget
@@ -1123,12 +1124,13 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
   const probeCurrentPlatform = async () => {
     if (platProbe.busy) return
     const targets = probeTargetsRef.current.filter(x => x.platformKey === platformKey)
-    const target = targets.find(x => x.id === model) ?? targets.find(x => x.autoProbe) ?? targets[0]
+    const target = targets.find(x => x.id === model) ?? targets.find(x => engineId && x.id.endsWith(`:${engineId}`)) ?? targets.find(x => x.autoProbe) ?? targets[0]
     if (!target) { setPlatProbe({ busy: false, ok: false, text: t('当前平台没有可测活的模型') }); return }
     if (target.accountId && !resolvePwd()) { setPlatProbe({ busy: false, ok: false, text: t('测自有账户平台需先在本页验证主密码') }); return }
     setPlatProbe({ busy: true, ok: null, text: t('测活中…') })
     const t0 = Date.now()
-    try { await probeOneTarget(target) } catch { /* 结果已记入探测中心 */ }
+    let skipReason: string | null = null
+    try { skipReason = await probeOneTarget(target) } catch (e) { skipReason = e instanceof Error ? e.message : String(e) }
     const r = loadProbeStore().results[target.id]
     const fresh = r && Date.now() - r.checkedAt < 120_000
     if (fresh && r.ok) {
@@ -1137,7 +1139,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     } else if (fresh) {
       setPlatProbe({ busy: false, ok: false, text: `${target.platformName} 不可用：${r.rawError || r.failReason || t('测活失败')}` })
     } else {
-      setPlatProbe({ busy: false, ok: false, text: `${target.platformName} ${t('测活无结果（该模型不走聊天测活或凭据不可用）')}` })
+      setPlatProbe({ busy: false, ok: false, text: `${target.platformName} ${(skipReason ? t(skipReason) : '') || t('测活无结果（该模型不走聊天测活或凭据不可用）')}` })
     }
   }
 
@@ -1197,7 +1199,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
    * v0.1.564 例外（仅手机端）：改为与 App 会话同一套「本机保持解锁」口径——
    * 见下方挂载恢复逻辑；桌面端此独立口径不变。
    */
-  const resolvePwd = useCallback(() => getBiometricPassword() || aiPwd || '', [aiPwd])
+  const resolvePwd = useCallback(() => aiPwd || getBiometricPassword() || '', [aiPwd]) // 635:本页已验证主密码优先,指纹旧凭据不得遮蔽(闪电测活无结果根因)
   // v0.1.608：池模型目录加载——挂载拉一次，开弹窗且未就绪时重试（池凭据
   // 设备本地加密，锁定状态照常可拉，与 poolChat 同口径）
   const wbPoolLoadRef = useRef(0)
@@ -1579,7 +1581,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     const aiChainAvailability = (cand: AiCand): ChainAvailability | null => {
       if (cand.acct && (!cand.acct.encryptedKey || !resolvePwd())) return { available: false, probe: false, reason: '保险箱未解锁，无法使用该账户路线' }
       // v0.1.470：账号池凭据已改设备本地加密，锁定状态照常可用，不再拦
-      return null
+    return null
     }
     const runAiChain = async (selectedKey?: string, excludeId?: string) => {
       const { cands, byId } = buildAiChain(selectedKey, excludeId)
@@ -2751,7 +2753,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         {!loadingEngines && engines.length === 0 && <div className="ai-model-empty">{category === '免费模型' ? t('该账户目录里暂未识别到免费模型（免费额度以平台控制台为准）') : t('该平台暂无内置引擎目录')}</div>}
         {pinnedEngine && engineRowBtn(pinnedEngine, true)}
         {/* v0.1.531：类型横向标签条（非搜索时）——每个类型都露头带计数，点标签只展开那一类 */}
-        {!menuSearching && engineGroups.length > 0 && fnTabStrip(engineGroups, engineActiveFn)}
+        {!phoneShell && !menuSearching && engineGroups.length > 0 && fnTabStrip(engineGroups, engineActiveFn)}
         <div className="ai-model-scroll">
           {engineVisibleGroups.map(g => (
             <div key={`fg-${g.fn}`} className="ai-model-fn-group" data-fn-group={g.fn}>
@@ -2771,7 +2773,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
       </>}
       {currentPlatform && !platformIsAccount && <>
         {pinnedOption && optionRowBtn(pinnedOption, true)}
-        {!menuSearching && optionGroups.length > 0 && fnTabStrip(optionGroups, optionActiveFn)}
+        {!phoneShell && !menuSearching && optionGroups.length > 0 && fnTabStrip(optionGroups, optionActiveFn)}
         <div className="ai-model-scroll">
           {optionVisibleGroups.map(g => (
             <div key={`fg-${g.fn}`} className="ai-model-fn-group" data-fn-group={g.fn}>
@@ -3020,7 +3022,6 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     <div className="ai-model-sheet" role="dialog" aria-label={t('选择模型')}>
       <div className="ai-model-sheet-head">
         <span className="ai-model-sheet-title">{t('选择模型')}</span>
-        <span className="ai-model-sheet-sub">{t('类型 / 平台 / 模型 / 推理都在这里选')}</span>
         <button className="ai-pop-icon-btn" title={t('关闭')} onClick={() => setModelOpen(false)}><X size={16} /></button>
       </div>
       <div className="ai-model-pop-cats phone-cats">{phoneCategoryChips}</div>
@@ -3034,9 +3035,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
       {platProbe.text && <div className={`ai-plat-probe-result ${platProbe.ok === true ? 'ok' : platProbe.ok === false ? 'bad' : ''}`}>{platProbe.text}</div>}
       {suggestDropdown}
       <div className="ai-model-sheet-body">
-        <div className="ai-model-sheet-sec">{t('平台')}</div>
         <div className="ai-model-sheet-plats">{platformListSheet}</div>
-        <div className="ai-model-sheet-sec">{t('模型')}</div>
         <div className="ai-model-sheet-models">{modelListBody}</div>
       </div>
     </div>

@@ -61,23 +61,23 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
   return (
     <div className="gr-page">
       <div className="gr-head">
+        <button className="gr-icon-btn" disabled={busy} title="刷新星数" aria-label="刷新星数" onClick={() => void refresh(true)}>
+          {busy ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}
+        </button>
         <button className="btn sm ghost" onClick={onBack}><ArrowLeft size={14} /> 返回</button>
         <h3>Skill 库</h3>
         <span className="gr-updated">
           {busy ? '更新中…' : updatedAt ? `数据更新于 ${new Date(updatedAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}` : '内置数据'}
         </span>
+        <span className="gr-head-spacer" />
         <SearchToggle value={query} placeholder="搜 Skill / 产品…" label="搜 Skill / 产品" onChange={v => pick(() => setQuery(v))} />
-        <button className="gr-icon-btn" disabled={busy} title="刷新星数" aria-label="刷新星数" onClick={() => void refresh(true)}>
-          {busy ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}
-        </button>
       </div>
       {note && <div className="gr-note">{note}</div>}
-      <div className="sk-crumb">{region === '全部' ? '全部地区' : region} › {company === '全部' ? '全部公司' : company} › {usage === '全部' ? '全部用途' : usage} › {func === '全部' ? '全部功能' : func} › {selectedProduct?.name ?? '全部产品'}</div>
 
-      <div className="sk-row chip-grid">
+      <div className="sk-row chip-grid sk-region-row">
         {(['全部', '国内', '国外'] as const).map(r => (
           <button key={r} className={chip(region === r)} onClick={() => pick(() => { setRegion(r); setCompany('全部'); setProductId('全部') })}>
-            {r === '全部' ? '全部地区' : r}<em className="sk-n">{r === '全部' ? AI_PRODUCTS.length : AI_PRODUCTS.filter(p => p.region === r).length}</em>
+            {r === '全部' ? '全部地区' : r}
           </button>
         ))}
       </div>
@@ -85,7 +85,7 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
       <div className="sk-row chip-grid">
         <button className={chip(company === '全部')} onClick={() => pick(() => { setCompany('全部'); setProductId('全部') })}>全部公司</button>
         {company !== '全部' && <button className={chip(true)} onClick={() => pick(() => { setCompany('全部'); setProductId('全部') })}>{company} ×</button>}
-        <button className="btn sm ghost" onClick={() => setCompanyOpen(v => !v)}>{companyOpen ? '收起' : `展开 ${companies.length} 家公司`}</button>
+        <button className="btn sm ghost" onClick={() => setCompanyOpen(v => !v)}>{companyOpen ? '收起' : '展开公司'}</button>
       </div>
       {companyOpen && (['国内', '国外'] as Region[]).filter(r => region === '全部' || region === r).map(r => (
         <div key={r} className="sk-company-line chip-grid">
@@ -93,17 +93,17 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
           {companies.filter(c => c.region === r).map(c => (
             <button key={c.name} className={`sk-company ${company === c.name ? 'on' : ''}`}
               onClick={() => pick(() => { setCompany(c.name); setProductId('全部'); setCompanyOpen(false) })}>
-              {c.name}<em className="sk-n">{c.count}</em>
+              {c.name}
             </button>
           ))}
         </div>
       ))}
 
-      <div className="sk-row chip-grid">
+      <div className="sk-row chip-grid sk-usage-row">
         <button className={chip(usage === '全部')} onClick={() => pick(() => { setUsage('全部'); setProductId('全部') })}>全部用途</button>
         {USAGES.map(u => (
           <button key={u} className={chip(usage === u)} onClick={() => pick(() => { setUsage(u); setProductId('全部') })}>
-            {u}<em className="sk-n">{AI_PRODUCTS.filter(p => p.usage === u).length}</em>
+            {u}
           </button>
         ))}
       </div>
@@ -117,24 +117,23 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
         </div>
       </div>
 
-      <div className="sk-row"><b>AI 产品（{scoped.length} 个）</b>
-        <span className="sk-legend"><i className="sk-dot native" />原生 Skill 可一键装 <i className="sk-dot prompt" />仅提示词</span>
+      <div className="sk-row"><b>AI 产品</b>
         <button className="btn sm ghost" onClick={() => setProductOpen(v => !v)}>{productOpen ? '收起' : '展开全部'}</button>
       </div>
       <div className="sk-products">
         <button className={`sk-product ${productId === '全部' ? 'on' : ''}`} onClick={() => pick(() => setProductId('全部'))}>
-          <b>全部产品</b><span>当前范围 {scoped.length} 个</span>
+          <b>全部产品</b>
         </button>
         {(productOpen ? scoped : scoped.slice(0, 4)).map(p => (
           <button key={p.id} className={`sk-product ${productId === p.id ? 'on' : ''}`}
             title={`${p.region} · ${p.company} · ${p.usage} · ${p.mode === 'native' ? '原生 Skill' : '仅提示词'}`}
             onClick={() => pick(() => setProductId(p.id))}>
-            <b>{p.name}</b><span><i className={`sk-dot ${p.mode}`} />{p.mode === 'native' ? '原生 Skill' : '仅提示词'}</span>
+            <b>{p.name}</b><span><i className={`sk-dot ${p.mode}`} /></span>
           </button>
         ))}
         {!productOpen && selectedProduct && !scoped.slice(0, 4).some(p => p.id === selectedProduct.id) && (
           <button className="sk-product on" onClick={() => pick(() => setProductId('全部'))}>
-            <b>{selectedProduct.name}</b><span><i className={`sk-dot ${selectedProduct.mode}`} />已选</span>
+            <b>{selectedProduct.name}</b><span><i className={`sk-dot ${selectedProduct.mode}`} /></span>
           </button>
         )}
       </div>
