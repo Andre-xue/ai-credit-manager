@@ -665,6 +665,141 @@ fn plugin_process_output(id: String) -> String {
     }
 }
 
+
+// ---------------- Skill 库一键装（v0.1.622） ----------------
+// 下载 GitHub 仓库 zipball，找出含 SKILL.md 的技能目录，审权限（脚本/联网/凭据字样）
+// 后真写入对应工具的技能目录。dry_run 只审不写，前端确认后才真装。
+// 安全边界：工具→目录白名单写死；repo 形状校验；zip 路径穿越/符号链接/大小上限全拦。
+
+fn skill_target_dir(tool: &str) -> Option<&'static str> {
+    match tool {
+        "claude-code" => Some(".claude/skills"),
+        "codex" => Some(".codex/skills"),
+        "antigravity" => Some(".gemini/antigravity/skills"),
+        "pi" => Some(".pi/agent/skills"),
+        "opencode" => Some(".config/opencode/skills"),
+        "dsh" => Some(".dsh/skills"),
+        "cursor" => Some(".cursor/skills"),
+        "windsurf" => Some(".codeium/windsurf/skills"),
+        "trae" => Some(".trae/skills"),
+        "qoder" => Some(".qoder/skills"),
+        "workbuddy" => Some(".workbuddy/skills"),
+        _ => None,
+    }
+}
+
+fn skill_repo_ok(repo: &str) -> bool {
+    let parts: Vec<&str> = repo.split('/').collect();
+    parts.len() == 2 && parts.iter().all(|p| {
+        !p.is_empty() && p.len() <= 64
+            && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
+            && *p != "." && *p != ".."
+    })
+}
+
+const SKILL_RISK_PATTERNS: &[(&str, &str)] = &[
+    ("curl ", "含 curl 联网下载"), ("wget ", "含 wget 联网下载"),
+    ("rm -rf", "含 rm -rf 删除"), ("sudo ", "含 sudo 提权"),
+    ("eval(", "含 eval 执行"), ("child_process", "含子进程调用"),
+    ("subprocess", "含子进程调用"), ("os.system", "含系统命令调用"),
+    ("api_key", "涉及 API Key"), ("apikey", "涉及 API Key"),
+    ("password", "涉及密码"), ("token", "涉及 Token"),
+    (".ssh", "涉及 SSH 目录"), ("chmod +x", "含加可执行权限"),
+];
+
+#[tauri::command]
+async fn skill_install(repo: String, tool: String, dry_run: bool) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || skill_install_blocking(&repo, &tool, dry_run))
+        .await
+        .map_err(|e| format!("安装任务异常结束：{e}"))?
+}
+
+fn skill_install_blocking(repo: &str, tool: &str, dry_run: bool) -> Result<String, String> {
+    use std::io::Read;
+    if !skill_repo_ok(repo) { return Err(format!("仓库名不合法：{repo}")); }
+    let rel = skill_target_dir(tool).ok_or_else(|| format!("该工具不支持一键装：{tool}"))?;
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").ok_or("拿不到用户主目录")?);
+    let target_root = home.join(rel);
+
+    let url = format!("https://codeload.github.com/{repo}/zip/refs/heads/HEAD");
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(120))
+        .user_agent("ai-cube-skill-lib")
+        .build().map_err(|e| e.to_string())?;
+    let resp = client.get(&url).send().map_err(|e| format!("下载失败：{e}"))?;
+    if !resp.status().is_success() { return Err(format!("下载失败：GitHub {}", resp.status())); }
+    let bytes = resp.bytes().map_err(|e| format!("下载失败：{e}"))?;
+    if bytes.len() > 64 * 1024 * 1024 { return Err("仓库压缩包超过 64MB，已拒绝".into()); }
+
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec()))
+        .map_err(|e| format!("解压失败：{e}"))?;
+    // 收集条目：相对路径（去掉 zipball 顶层目录）+ 内容（小文件才读入审）
+    struct Entry { rel: String, data: Vec<u8> }
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut total: u64 = 0;
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
+        if f.is_dir() { continue; }
+        if f.unix_mode().map(|m| m & 0o170000 == 0o120000).unwrap_or(false) { continue; } // 符号链接跳过
+        let name = match f.name() { Ok(n) => n.replace('\\', "/"), Err(_) => continue };
+        let rel_path = match name.split_once('/') { Some((_, rest)) => rest.to_string(), None => continue };
+        if rel_path.is_empty() || rel_path.split('/').any(|p| p == ".." || p == ".") { continue; }
+        total += f.size();
+        if total > 128 * 1024 * 1024 { return Err("仓库解压后超过 128MB，已拒绝".into()); }
+        if f.size() > 8 * 1024 * 1024 { continue; }
+        let mut data = Vec::new();
+        f.read_to_end(&mut data).map_err(|e| e.to_string())?;
+        entries.push(Entry { rel: rel_path, data });
+        if entries.len() > 4000 { return Err("仓库文件过多，已拒绝".into()); }
+    }
+    // 技能目录 = 含 SKILL.md 的目录；根目录有 SKILL.md 则整仓是一个技能
+    let mut skill_dirs: Vec<String> = entries.iter()
+        .filter(|e| e.rel == "SKILL.md" || e.rel.ends_with("/SKILL.md"))
+        .map(|e| e.rel.trim_end_matches("SKILL.md").trim_end_matches('/').to_string())
+        .collect();
+    skill_dirs.sort(); skill_dirs.dedup();
+    // 只留最浅层技能目录（嵌套的不重复装）
+    let shallow: Vec<String> = skill_dirs.iter()
+        .filter(|d| !skill_dirs.iter().any(|o| o != *d && (o.is_empty() || d.starts_with(&format!("{o}/")))))
+        .cloned().collect();
+    if shallow.is_empty() { return Err("仓库里没找到 SKILL.md，不是标准 Skill 仓库，未安装".into()); }
+
+    let repo_name = repo.split('/').nth(1).unwrap_or("skill").to_string();
+    let mut skills: Vec<String> = Vec::new();
+    let mut risks: Vec<String> = Vec::new();
+    let mut file_count = 0usize;
+    for dir in &shallow {
+        let skill_name = if dir.is_empty() { repo_name.clone() }
+            else { dir.rsplit('/').next().unwrap_or(dir).to_string() };
+        if !skill_name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_') || skill_name == "." || skill_name == ".." {
+            continue;
+        }
+        skills.push(skill_name.clone());
+        for e in &entries {
+            let inside = if dir.is_empty() { Some(e.rel.as_str()) }
+                else { e.rel.strip_prefix(&format!("{dir}/")) };
+            let Some(inner) = inside else { continue };
+            file_count += 1;
+            let lower = String::from_utf8_lossy(&e.data).to_lowercase();
+            for (pat, label) in SKILL_RISK_PATTERNS {
+                if lower.contains(pat) && !risks.iter().any(|r| r == label) { risks.push(label.to_string()); }
+            }
+            if !dry_run {
+                let dest = target_root.join(&skill_name).join(inner);
+                if let Some(parent) = dest.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| format!("建目录失败：{e}"))?;
+                }
+                std::fs::write(&dest, &e.data).map_err(|e| format!("写入失败：{e}"))?;
+            }
+        }
+    }
+    if skills.is_empty() { return Err("技能目录名不合法，未安装".into()); }
+    Ok(serde_json::json!({
+        "skills": skills, "files": file_count, "risks": risks,
+        "targetDir": target_root.to_string_lossy(),
+    }).to_string())
+}
+
 // ---------------- Agent 工作台（v0.1.507） ----------------
 // 宿主派活的桌面能力层：① 检测本机已装 Agent（桌面 .app / CLI）；
 // ② CLI 型 Agent 真派活：spawn 子进程（新进程组、环境变量注入、输出缓冲轮询、停止杀进程组）；
@@ -9957,7 +10092,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .register_uri_scheme_protocol("acmplugin", |_app, request| plugin_frame_response(request))
         .setup(|app| setup_desktop_shell(app))
-        .invoke_handler(tauri::generate_handler![proxy_usage, call_provider_api, call_provider_transcribe, send_notification, open_url, open_protocol_url, open_mic_settings, open_speech_settings, biometric_available, biometric_auth, choose_save_dir, write_file_to_dir, write_binary_to_dir, sync_file_read, sync_file_write, local_store_read, local_store_write, local_store_delete, icloud_drive_dir, video_thumb, media_thumb, asset_scope_allow, gallery_scan, photos_library_dir, update_fast_install, update_fast_download, update_install_downloaded, update_close_arm, update_close_proceed, update_diag_note, update_diag_read, update_diag_dir, photos_db_assets, photos_access_probe, is_app_installed, open_local_app, detect_local_services, get_system_memory_gb, check_local_service, start_local_service, stop_local_service, is_service_app_managed, qwentts_status, qwentts_setup, qwentts_test, qwentts_synthesize, qwentts_cancel_synthesize, tts_test_direct, tts_clone_direct, tts_synthesize_direct, edge_tts_synthesize, voicestudio_test, voicestudio_list, voicestudio_clone, voicestudio_synthesize, fetch_local_models, choose_model_file, ollama_embed, stop_service_by_port, reconcile_local_service, comfyui_api, comfyui_checkpoints, show_main, mini_hide, mini_refresh_balances, quit_app, set_window_glass, autostart_is_enabled, autostart_set, silent_start_get, silent_start_set, shortcuts_apply, mini_hover, mini_interacted, icon_display_apply, gateway_set_routes, gateway_start, gateway_stop, gateway_status, remote_start, remote_stop, remote_status, remote_set_devices, remote_pair_resolve, remote_respond, remote_local_ip, screen_cast_start, screen_cast_stop, screen_cast_status, remote_screen_set_keys, remote_screen_set_control, remote_desktop_set_self, remote_desktop_discover, remote_desktop_connect, remote_desktop_input, remote_desktop_disconnect, plugin_http, plugin_http_b64, plugin_http_media, plugin_frame_put, plugin_frame_remove, plugin_process_start, plugin_process_stop, plugin_process_running, plugin_process_output, agent_detect, agent_launch_app, agent_account_probe, agent_account_create_dir, agent_account_delete_dir, agent_dsh_account_patch, agent_which, agent_agy_setup_entry, agent_agy_unlock_keychain, agent_agy_ensure_search_list, agent_list_sessions, agent_git_info, agent_worktree_add, agent_worktree_diff, agent_worktree_merge, agent_worktree_remove, agent_run_start, agent_run_poll, agent_run_stop, agent_vault_scan, agent_vault_baseline, agent_vault_poll, agent_vault_list, agent_vault_restore, agent_vault_delete_entries, agent_vault_prune, agent_vault_stats, agent_vault_delete_baseline, agent_attachment_write, agent_project_import, agent_task_result_list, open_external_path, mcp_start, mcp_write, mcp_read, mcp_stop, mcp_running, mcp_logs, list_media_apps, list_installed_apps, open_media_external, open_epic_browser, dlna::dlna_discover, dlna::dlna_play, dlna::dlna_pause, dlna::dlna_resume, dlna::dlna_stop, mail_imap::mail_imap_connect, mail_imap::mail_imap_cancel_connect, mail_imap::mail_imap_disconnect, mail_imap::mail_imap_list_folders, mail_imap::mail_imap_fetch_headers, mail_imap::mail_imap_fetch_message, mail_imap::mail_imap_fetch_structure, mail_imap::mail_imap_fetch_sections, mail_imap::mail_imap_store_flags, mail_imap::mail_imap_delete_messages, mail_imap::mail_imap_folder_counts, mail_imap::mail_imap_idle_start, mail_imap::mail_imap_idle_stop, mail_imap::mail_imap_search_all, mail_imap::mail_oauth_listen_start, mail_imap::mail_oauth_listen_result, mail_imap::mail_oauth_listen_stop, translator::translator_permissions, translator::translator_diag_note, translator::translator_request_accessibility, translator::translator_request_screen, translator::translator_open_settings, translator::translator_shortcuts_apply, translator::translator_get_selection, translator::translator_clipboard_write, translator::translator_clipboard_read, translator::translator_paste_text, translator::translator_show_pop, translator::translator_update_pop, translator::translator_show_input, translator::translator_pop_payload, translator::translator_hide_pop, translator::translator_pop_set_on_top, translator::translator_pop_geom_save, translator::translator_start_capture, translator::translator_capture_finish, translator::translator_capture_cancel, translator::agent_ax_trusted, translator::agent_app_probe, translator::agent_activate_app, translator::agent_paste_deliver])
+        .invoke_handler(tauri::generate_handler![proxy_usage, call_provider_api, call_provider_transcribe, send_notification, open_url, open_protocol_url, open_mic_settings, open_speech_settings, biometric_available, biometric_auth, choose_save_dir, write_file_to_dir, write_binary_to_dir, sync_file_read, sync_file_write, local_store_read, local_store_write, local_store_delete, icloud_drive_dir, video_thumb, media_thumb, asset_scope_allow, gallery_scan, photos_library_dir, update_fast_install, update_fast_download, update_install_downloaded, update_close_arm, update_close_proceed, update_diag_note, update_diag_read, update_diag_dir, photos_db_assets, photos_access_probe, is_app_installed, open_local_app, detect_local_services, get_system_memory_gb, check_local_service, start_local_service, stop_local_service, is_service_app_managed, qwentts_status, qwentts_setup, qwentts_test, qwentts_synthesize, qwentts_cancel_synthesize, tts_test_direct, tts_clone_direct, tts_synthesize_direct, edge_tts_synthesize, voicestudio_test, voicestudio_list, voicestudio_clone, voicestudio_synthesize, fetch_local_models, choose_model_file, ollama_embed, stop_service_by_port, reconcile_local_service, comfyui_api, comfyui_checkpoints, show_main, mini_hide, mini_refresh_balances, quit_app, set_window_glass, autostart_is_enabled, autostart_set, silent_start_get, silent_start_set, shortcuts_apply, mini_hover, mini_interacted, icon_display_apply, gateway_set_routes, gateway_start, gateway_stop, gateway_status, remote_start, remote_stop, remote_status, remote_set_devices, remote_pair_resolve, remote_respond, remote_local_ip, screen_cast_start, screen_cast_stop, screen_cast_status, remote_screen_set_keys, remote_screen_set_control, remote_desktop_set_self, remote_desktop_discover, remote_desktop_connect, remote_desktop_input, remote_desktop_disconnect, plugin_http, plugin_http_b64, plugin_http_media, plugin_frame_put, plugin_frame_remove, plugin_process_start, plugin_process_stop, plugin_process_running, plugin_process_output, skill_install, agent_detect, agent_launch_app, agent_account_probe, agent_account_create_dir, agent_account_delete_dir, agent_dsh_account_patch, agent_which, agent_agy_setup_entry, agent_agy_unlock_keychain, agent_agy_ensure_search_list, agent_list_sessions, agent_git_info, agent_worktree_add, agent_worktree_diff, agent_worktree_merge, agent_worktree_remove, agent_run_start, agent_run_poll, agent_run_stop, agent_vault_scan, agent_vault_baseline, agent_vault_poll, agent_vault_list, agent_vault_restore, agent_vault_delete_entries, agent_vault_prune, agent_vault_stats, agent_vault_delete_baseline, agent_attachment_write, agent_project_import, agent_task_result_list, open_external_path, mcp_start, mcp_write, mcp_read, mcp_stop, mcp_running, mcp_logs, list_media_apps, list_installed_apps, open_media_external, open_epic_browser, dlna::dlna_discover, dlna::dlna_play, dlna::dlna_pause, dlna::dlna_resume, dlna::dlna_stop, mail_imap::mail_imap_connect, mail_imap::mail_imap_cancel_connect, mail_imap::mail_imap_disconnect, mail_imap::mail_imap_list_folders, mail_imap::mail_imap_fetch_headers, mail_imap::mail_imap_fetch_message, mail_imap::mail_imap_fetch_structure, mail_imap::mail_imap_fetch_sections, mail_imap::mail_imap_store_flags, mail_imap::mail_imap_delete_messages, mail_imap::mail_imap_folder_counts, mail_imap::mail_imap_idle_start, mail_imap::mail_imap_idle_stop, mail_imap::mail_imap_search_all, mail_imap::mail_oauth_listen_start, mail_imap::mail_oauth_listen_result, mail_imap::mail_oauth_listen_stop, translator::translator_permissions, translator::translator_diag_note, translator::translator_request_accessibility, translator::translator_request_screen, translator::translator_open_settings, translator::translator_shortcuts_apply, translator::translator_get_selection, translator::translator_clipboard_write, translator::translator_clipboard_read, translator::translator_paste_text, translator::translator_show_pop, translator::translator_update_pop, translator::translator_show_input, translator::translator_pop_payload, translator::translator_hide_pop, translator::translator_pop_set_on_top, translator::translator_pop_geom_save, translator::translator_start_capture, translator::translator_capture_finish, translator::translator_capture_cancel, translator::agent_ax_trusted, translator::agent_app_probe, translator::agent_activate_app, translator::agent_paste_deliver])
         .build(tauri::generate_context!())
         .expect("error while running tauri application");
     // macOS：主窗口隐藏到菜单栏常驻后，点击 Dock 图标只会发来 Reopen 事件；

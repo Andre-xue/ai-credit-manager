@@ -12,7 +12,7 @@
 import type { ReactNode } from 'react'
 import {
   KeyRound, BarChart3, CalendarDays,
-  Volume2, Settings, ChevronRight, LayoutDashboard, CalendarCheck2, MonitorSmartphone, Trophy,
+  Volume2, Settings, ChevronRight, LayoutDashboard, CalendarCheck2, MonitorSmartphone, Trophy, Sparkles,
 } from 'lucide-react'
 import { t } from '../core/i18n'
 
@@ -36,7 +36,7 @@ interface MoreRow {
 export function PhoneMoreView({ onOpenTab, onOpenSettings, cloud, checkinBadge }: {
   /** 落到既有 tab 页（dashboard/checkin/keys/usage/calendar/voice）；v0.1.567 起
    * 本页不再有跳工作台（agents）的行——屏幕远程重复入口已删，'agents' 一并摘除 */
-  onOpenTab: (id: 'dashboard' | 'checkin' | 'keys' | 'usage' | 'calendar' | 'voice' | 'remotedesktop' | 'githubrank') => void
+  onOpenTab: (id: 'dashboard' | 'checkin' | 'keys' | 'usage' | 'calendar' | 'voice' | 'remotedesktop' | 'githubrank' | 'skilllib') => void
   onOpenSettings: () => void
   cloud: PhoneMoreCloud
   /** 今日待签数（真签到中心口径）；>0 时显示在签到行角标 */
@@ -47,6 +47,7 @@ export function PhoneMoreView({ onOpenTab, onOpenSettings, cloud, checkinBadge }
     { id: 'checkin', icon: <CalendarCheck2 size={19} />, title: t('积分自动化'), desc: t('各平台签到与领分'), badge: checkinBadge && checkinBadge > 0 ? checkinBadge : undefined, run: () => onOpenTab('checkin') },
     { id: 'remotedesktop', icon: <MonitorSmartphone size={19} />, title: t('随身桌面'), desc: t('手机控制桌面 ID/IP'), run: () => onOpenTab('remotedesktop') },
     { id: 'githubrank', icon: <Trophy size={19} />, title: t('开源排行'), desc: t('GitHub 项目 Star 排行'), run: () => onOpenTab('githubrank') },
+    { id: 'skilllib', icon: <Sparkles size={19} />, title: t('Skill 库'), desc: t('AI 工具技能 Star 排行'), run: () => onOpenTab('skilllib') },
     { id: 'keys', icon: <KeyRound size={19} />, title: t('API Key 管理'), desc: t('账户、类型与开关'), run: () => onOpenTab('keys') },
     { id: 'usage', icon: <BarChart3 size={19} />, title: t('用量与费用'), desc: t('按平台 / 模型的花费'), run: () => onOpenTab('usage') },
     { id: 'calendar', icon: <CalendarDays size={19} />, title: t('额度日历'), desc: t('每天的用量与签到'), run: () => onOpenTab('calendar') },

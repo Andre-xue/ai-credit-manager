@@ -122,6 +122,7 @@ const CalendarView = lazy(() => import('./components/CalendarView').then(m => ({
 const ReportView = lazy(() => import('./components/ReportView').then(m => ({ default: m.ReportView })))
 const PluginsView = lazy(() => import('./components/PluginsView').then(m => ({ default: m.PluginsView })))
 const GithubRankTool = lazy(() => import('./components/GithubRankTool').then(m => ({ default: m.GithubRankTool })))
+const SkillLibTool = lazy(() => import('./components/SkillLibTool').then(m => ({ default: m.SkillLibTool })))
 const PhoneMoreView = lazy(() => import('./components/PhoneMoreView').then(m => ({ default: m.PhoneMoreView })))
 import { appendAudit, makeAuditEntry } from './core/auditLog'
 import { touchCurrentDevice } from './core/accountDevices'
@@ -143,7 +144,7 @@ type CsvImportPreview =
   | { kind: 'quotas'; quotas: ReturnType<typeof parseQuotasCsv> }
   | { kind: 'usage'; events: UsageEventInput[] }
 
-type Tab = 'ai' | 'dashboard' | 'checkin' | 'remotedesktop' | 'githubrank' | 'chat-translate' | 'local-image' | 'local-video' | 'keys' | 'usage' | 'calendar' | 'report' | 'voice' | 'settings' | 'plugins' | 'workshop' | 'agents' | 'more'
+type Tab = 'ai' | 'dashboard' | 'checkin' | 'remotedesktop' | 'githubrank' | 'skilllib' | 'chat-translate' | 'local-image' | 'local-video' | 'keys' | 'usage' | 'calendar' | 'report' | 'voice' | 'settings' | 'plugins' | 'workshop' | 'agents' | 'more'
 
 const UNIT_LABEL: Record<CreditUnit, string> = {
   credit: '积分', token: 'Tokens', request: '次', currency: '元', day: '天',
@@ -1294,7 +1295,7 @@ function App() {
   // 移动端底部导航：只保留 5 个高频入口，AI 置于正中，其余从抽屉进入（原 10 个太挤）
   const bottomTabs: Tab[] = ['dashboard', 'workshop', 'ai', 'keys', 'settings']
   const shortLabel: Record<Tab, string> = {
-    ai: 'AI', dashboard: '看板', checkin: '积分', remotedesktop: '桌面', githubrank: '排行', 'chat-translate': '对话翻译',     'local-image': '本地图像', 'local-video': '本地视频',
+    ai: 'AI', dashboard: '看板', checkin: '积分', remotedesktop: '桌面', githubrank: '排行', skilllib: 'Skill', 'chat-translate': '对话翻译',     'local-image': '本地图像', 'local-video': '本地视频',
     keys: '密钥', usage: '用量', calendar: '日历', report: '报告', voice: '语音', settings: '设置', plugins: '插件', workshop: '工坊', agents: 'Agent', more: '更多',
   }
 
@@ -1689,6 +1690,12 @@ function App() {
           {tab === 'githubrank' && (
             <div className="phone-checkin">
               <GithubRankTool notify={notify} onBack={() => openTab(isPhone ? 'more' : 'workshop')} />
+            </div>
+          )}
+
+          {tab === 'skilllib' && (
+            <div className="phone-checkin">
+              <SkillLibTool notify={notify} onBack={() => openTab(isPhone ? 'more' : 'workshop')} />
             </div>
           )}
 

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Star, GitFork, RefreshCw, Copy, Download, ExternalLink, Search, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import {
   RANK_PLATS, RANK_CATS, filterRank, rankPage, fetchRankItems, loadRankCache, isCacheToday,
-  fetchLatestRelease, assetPlat, installSteps,
+  fetchLatestRelease, assetPlat, installSteps, seedRankItems,
   type RankItem, type RankPlat, type LatestRelease,
 } from '../core/githubRank'
 import { openExternal } from '../core/openExternal'
@@ -15,7 +15,7 @@ const fmt = (n: number) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
 const fmtSize = (n: number) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
 
 export function GithubRankTool({ notify, onBack }: { notify: (m: string) => void; onBack: () => void }) {
-  const [items, setItems] = useState<RankItem[]>(() => loadRankCache()?.items ?? [])
+  const [items, setItems] = useState<RankItem[]>(() => loadRankCache()?.items ?? seedRankItems())
   const [updatedAt, setUpdatedAt] = useState<number | null>(() => loadRankCache()?.at ?? null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -33,7 +33,7 @@ export function GithubRankTool({ notify, onBack }: { notify: (m: string) => void
       const fresh = await fetchRankItems()
       setItems(fresh); setUpdatedAt(Date.now())
     } catch (e) {
-      setErr(`拉取失败：${e instanceof Error ? e.message : String(e)}${cache ? '，显示缓存数据' : ''}`)
+      setErr(`拉取失败：${e instanceof Error ? e.message : String(e)}${cache ? `，显示 ${new Date(cache.at).toLocaleString('zh-CN')} 的缓存数据` : '，显示内置种子数据'}`)
     } finally { setBusy(false) }
   }
   useEffect(() => { void refresh(false) }, []) // 每日自动更新

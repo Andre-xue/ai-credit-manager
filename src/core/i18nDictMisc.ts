@@ -235,6 +235,8 @@ export const PART_MISC: Record<string, Partial<Record<Lang, string>>> = {
   // v0.1.564 底栏三格化：看板/签到降级到「更多」页的入口行
   '开源排行': { 'zh-TW': '開源排行', en: 'Open-source ranking', ja: 'オープンソースランキング', ko: '오픈소스 순위' },
   'GitHub 项目 Star 排行': { 'zh-TW': 'GitHub 專案 Star 排行', en: 'GitHub projects ranked by stars', ja: 'GitHubプロジェクトのStarランキング', ko: 'GitHub 프로젝트 Star 순위' },
+  'Skill 库': { 'zh-TW': 'Skill 庫', en: 'Skill library', ja: 'Skillライブラリ', ko: 'Skill 라이브러리' },
+  'AI 工具技能 Star 排行': { 'zh-TW': 'AI 工具技能 Star 排行', en: 'AI tool skills ranked by stars', ja: 'AIツールSkillのStarランキング', ko: 'AI 도구 Skill Star 순위' },
   '随身桌面': { 'zh-TW': '隨身桌面', en: 'Remote desktop', ja: 'リモートデスクトップ', ko: '원격 데스크톱' },
   '手机控制桌面 ID/IP': { 'zh-TW': '手機控制桌面 ID/IP', en: 'Control a desktop by ID/IP from your phone', ja: 'スマホからID/IPでデスクトップを操作', ko: '휴대폰에서 ID/IP로 데스크톱 제어' },
   '积分自动化': { 'zh-TW': '積分自動化', en: 'Points automation', ja: 'ポイント自動化', ko: '포인트 자동화' },
