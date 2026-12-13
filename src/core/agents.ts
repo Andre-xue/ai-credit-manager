@@ -371,7 +371,7 @@ export function agentDef(id: string): AgentDef | undefined {
   return AGENT_REGISTRY.find(a => a.id === id)
 }
 
-/** 各 CLI 的非交互派活命令（按各自官方 CLI 约定核实；kimi 的 --print 组合待真机核对）。
+/** 各 CLI 的非交互派活命令（按各自官方 CLI 约定核实）。
  *  sessionId 给定时走各家官方续会话形式（DSH --session-id / Codex exec resume / agy --conversation）。 */
 export function buildCliInvocation(
   agentId: string, taskText: string, sessionId?: string, opts?: DevecoRunOpts,
@@ -380,7 +380,7 @@ export function buildCliInvocation(
     case 'pi': return { command: 'pi', args: ['-p', taskText] }
     case 'opencode': return { command: 'opencode', args: ['run', taskText] }
     case 'qwen-code': return { command: 'qwen', args: ['-p', taskText] }
-    case 'kimi-code': return { command: 'kimi', args: ['--print', '-p', taskText] }
+    case 'kimi-code': return { command: 'kimi', args: ['-p', taskText] } // v0.1.628：新版 Kimi Code 已移除旧 --print，-p 本身即非交互
     case 'claude-code': return { command: 'claude', args: ['-p', taskText] }
     // v0.1.509 第一档（官方无头）：flags 必须在任务文本之前。
     // v0.1.517：撤掉 511 的 --patch 账号路线覆盖层——账号路线（deepseek-account）对
@@ -1231,6 +1231,63 @@ export function providerSupportsAnthropicProtocol(account: Pick<Account, 'provid
   return account.providerId === 'anthropic' || !!PROVIDER_MAP[account.providerId]?.anthropicApiBaseUrl
 }
 
+
+/** Kimi Code 供 Key 路由（v0.1.628 逐项核协议）：
+ *  官方文档明示 shell 里的 OPENAI_API_KEY/ANTHROPIC_API_KEY/KIMI_API_KEY 不会被
+ *  Kimi Code 读取——旧版注入这组变量等于没注入，绑任何账户/免费路线都是假入口。
+ *  唯一环境变量通道是 KIMI_MODEL_*（内存合成临时供应商，不写 config.toml）。
+ *  下表只收协议与模型 id 都有据的平台：verified = Kimi 官方文档点名的协议类型
+ *  （kimi 本体 / openai 类 DeepSeek·Qwen / anthropic）+ 目录内工具型模型；
+ *  未验证 = 协议形态兼容但工具调用未经真机实测，下拉明示「未验证」。
+ *  不在表内的平台（硅基流动/MoMA/AnyAPI/OpenRouter 无预置模型 id、Inferbase
+ *  托管输入上限 8192 装不下 Agent 上下文、其余未核）一律不进下拉。 */
+export interface KimiCodeRoute {
+  type: 'kimi' | 'openai' | 'anthropic'
+  modelId: string
+  verified: boolean
+}
+export const KIMI_CODE_ROUTES: Record<string, KimiCodeRoute> = {
+  kim: { type: 'kimi', modelId: 'kimi-k2.7-code', verified: true },
+  deepseek: { type: 'openai', modelId: 'deepseek-flash', verified: true },
+  qwen: { type: 'openai', modelId: 'qwen3.8-flash', verified: true },
+  anthropic: { type: 'anthropic', modelId: 'claude-sonnet-4', verified: true },
+  openai: { type: 'openai', modelId: 'gpt-4.1-mini', verified: true },
+  glm: { type: 'openai', modelId: 'glm-5.3-flash', verified: false },
+  tokenrouter: { type: 'openai', modelId: 'deepseek/deepseek-v4.1-flash-1017-free', verified: false },
+  oneai: { type: 'openai', modelId: 'gpt-6-luna:free', verified: false },
+}
+/** 免费路线给 Kimi Code 的临时模型（Zen 免费档，工具调用未真机验证） */
+export const KIMI_CODE_FREE_MODEL = 'deepseek-v4.1-flash-free'
+
+export function kimiCodeRouteForAccount(account: Pick<Account, 'providerId' | 'apiUrl'>): KimiCodeRoute | null {
+  const route = KIMI_CODE_ROUTES[account.providerId]
+  if (!route) return null
+  // 通义目录端点带 {WorkspaceId} 占位符：账户没填真实地址时拼不出可用端点
+  const base = account.apiUrl || PROVIDER_MAP[account.providerId]?.apiBaseUrl || ''
+  if (!base || base.includes('{')) return null
+  return route
+}
+
+/** Kimi Code 绑定下拉的未验证标注（v0.1.628）：协议兼容但未真机实测的明示 */
+export function kimiCodeUnverifiedSuffix(def: AgentDef, account: Account): string {
+  if (def.id !== 'kimi-code') return ''
+  const route = kimiCodeRouteForAccount(account)
+  return route && !route.verified ? '（未验证）' : ''
+}
+
+/** Kimi Code 协议提示（v0.1.628）：绑定区展示，说明走哪条通道、用哪个模型 */
+export function kimiCodeProtocolHint(def: AgentDef, binding: KeyBinding | undefined, account: Account | undefined): string {
+  if (def.id !== 'kimi-code') return ''
+  if (binding?.kind === 'free') return `免费路线走 Zen 免费模型 ${KIMI_CODE_FREE_MODEL}（经 KIMI_MODEL_* 临时注入）；工具调用未经真机验证，且 Zen 免费档按出口 IP 限额，撞限额会如实报错`
+  if (binding?.kind === 'account' && account) {
+    const route = kimiCodeRouteForAccount(account)
+    if (!route) return '所绑账户不在 Kimi Code 已核协议清单内，派活会被拦下，请重新绑定'
+    const name = account.label || PROVIDER_MAP[account.providerId]?.name || account.providerId
+    return `已绑定的「${name}」经 KIMI_MODEL_* 临时注入（${route.type} 协议 · 模型 ${route.modelId}），不写 Kimi 的 config.toml${route.verified ? '' : '；该平台工具调用未经真机验证'}`
+  }
+  return 'Kimi Code 不读 shell 里的 OPENAI_API_KEY 等变量：绑账户走官方 KIMI_MODEL_* 临时注入，下拉只列协议与模型已核的平台，未真机实测的标「未验证」'
+}
+
 /** 账户为何不能绑给该 Agent（v0.1.582 供 Key 绑定口径）：null = 可绑。
  *  只收有 Key、已启用、非本地、非语音配置的文本类账户（通用/文本文字/
  *  文本视图/外接）；Claude Code 再收紧到 Anthropic 协议有明确证据者 */
@@ -1242,6 +1299,12 @@ export function accountBindBlockReason(def: AgentDef, account: Account): string 
     return '语音配置账户不能给 Agent 供 Key'
   }
   if (!isChatCategory(categoryFromNote(account.note))) return '账户类型不是文本类，不能给 Agent 供 Key'
+  if (def.id === 'kimi-code' && !kimiCodeRouteForAccount(account)) {
+    if (account.providerId === 'inferbase') return 'Inferbase 托管模型单次输入上限 8192 tokens，装不下 Kimi Code 的 Agent 上下文，不能给它供 Key'
+    if (['siliconflow', 'moma', 'anyapi', 'openrouter'].includes(account.providerId)) return '该平台在目录里没有预置模型 id（模型按 Key 动态拉取），Kimi Code 临时注入拼不出模型，不能给它供 Key'
+    if (account.providerId === 'qwen') return '通义端点需先在账户里填真实业务空间地址（目录地址带占位符），填好后才能给 Kimi Code 供 Key'
+    return '该平台未通过 Kimi Code 协议核查（不在已核清单内），不能给它供 Key'
+  }
   if (def.anthropicOnly && !providerSupportsAnthropicProtocol(account)) {
     return 'Claude Code 只认 Anthropic 协议，该平台在目录里没有 Anthropic 协议支持证据'
   }
@@ -1297,10 +1360,34 @@ export function buildShellEnv(
     // v0.1.580 防御：Claude Code 不读 OpenAI 变量且 Zen 免费模型拒绝其调用，
     // 可用性层已拦派活，这里也不注入无用变量冒充可用
     if (agentId === 'claude-code') return {}
+    // v0.1.628：Kimi Code 不读 OPENAI_*，免费路线改走官方 KIMI_MODEL_* 通道
+    if (agentId === 'kimi-code') {
+      return {
+        KIMI_MODEL_NAME: KIMI_CODE_FREE_MODEL,
+        KIMI_MODEL_API_KEY: 'public',
+        KIMI_MODEL_PROVIDER_TYPE: 'openai',
+        KIMI_MODEL_BASE_URL: FREE_ROUTE_BASE_URL,
+      }
+    }
     return { OPENAI_API_KEY: 'public', OPENAI_BASE_URL: FREE_ROUTE_BASE_URL }
   }
   // 绑定账户：按平台协议族注入
   if (!account || !plainKey) return {}
+  // v0.1.628：Kimi Code 只认 KIMI_MODEL_* 临时供应商通道（官方文档明示
+  // OPENAI_API_KEY 等 shell 变量不读）；不在已核清单的账户可用性层已拦，
+  // 这里不注入任何变量冒充可用
+  if (agentId === 'kimi-code') {
+    const route = kimiCodeRouteForAccount(account)
+    if (!route) return {}
+    const rawBase = (account.apiUrl || PROVIDER_MAP[account.providerId]?.apiBaseUrl || '').replace(/\/+$/, '')
+    const baseUrl = route.type === 'anthropic' ? rawBase.replace(/\/v1$/, '') : rawBase
+    return {
+      KIMI_MODEL_NAME: route.modelId,
+      KIMI_MODEL_API_KEY: plainKey,
+      KIMI_MODEL_PROVIDER_TYPE: route.type,
+      ...(baseUrl ? { KIMI_MODEL_BASE_URL: baseUrl } : {}),
+    }
+  }
   const base = (account.apiUrl || PROVIDER_MAP[account.providerId]?.apiBaseUrl || '').replace(/\/+$/, '')
   const env: Record<string, string> = {}
   if (account.providerId === 'anthropic') {
