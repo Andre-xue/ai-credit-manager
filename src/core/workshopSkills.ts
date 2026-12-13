@@ -23,6 +23,7 @@ export const WORKSHOP_SKILLS: WorkshopSkill[] = [
   { id: 'translator', name: '翻译助手', desc: '在任何应用里划词、框选截图就能翻译：全局快捷键取词、本地 OCR、译文小窗可复制/替换/朗读，引擎用你现有模型与免费路线。' },
   { id: 'accountpool', name: 'AI 账户池', desc: 'WorkBuddy 账号池管理：账号列表、添加账号、轮换冷却与签到状态，免费模型国内排同池。' },
   { id: 'remotedesktop', name: '随身桌面', desc: '远程桌面：连接在魔方内部完成，设备列表、ID/IP 连接与可信设备名单一处管。' },
+  { id: 'githubrank', name: '开源排行', desc: 'GitHub 开源项目按 Star 排行：分平台分分类，点开看简介、地址、最新版下载与各平台安装方法，数据每日实时拉取。' },
   { id: 'pointsauto', name: '积分自动化', desc: '各渠道赚积分一处管：平台卡片点开看账号、开关、收益与调度，WorkBuddy 活跃上报/任务奖励/连登/猫猫旅行默认关逐项开。' },
 ]
 

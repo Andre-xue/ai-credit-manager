@@ -233,6 +233,8 @@ export const PART_MISC: Record<string, Partial<Record<Lang, string>>> = {
   '只含手机端相关的项': { 'zh-TW': '只含手機端相關的項', en: 'Phone-relevant items only', ja: 'スマートフォン関連の項目のみ', ko: '휴대폰 관련 항목만' },
   '朗读与语音服务配置': { 'zh-TW': '朗讀與語音服務配置', en: 'Speech and voice service settings', ja: '読み上げと音声サービスの設定', ko: '읽기 및 음성 서비스 설정' },
   // v0.1.564 底栏三格化：看板/签到降级到「更多」页的入口行
+  '开源排行': { 'zh-TW': '開源排行', en: 'Open-source ranking', ja: 'オープンソースランキング', ko: '오픈소스 순위' },
+  'GitHub 项目 Star 排行': { 'zh-TW': 'GitHub 專案 Star 排行', en: 'GitHub projects ranked by stars', ja: 'GitHubプロジェクトのStarランキング', ko: 'GitHub 프로젝트 Star 순위' },
   '随身桌面': { 'zh-TW': '隨身桌面', en: 'Remote desktop', ja: 'リモートデスクトップ', ko: '원격 데스크톱' },
   '手机控制桌面 ID/IP': { 'zh-TW': '手機控制桌面 ID/IP', en: 'Control a desktop by ID/IP from your phone', ja: 'スマホからID/IPでデスクトップを操作', ko: '휴대폰에서 ID/IP로 데스크톱 제어' },
   '积分自动化': { 'zh-TW': '積分自動化', en: 'Points automation', ja: 'ポイント自動化', ko: '포인트 자동화' },

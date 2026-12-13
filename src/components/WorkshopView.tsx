@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   FolderCog, FileText, Languages, PenLine, Image as ImageIcon, Images, SearchCheck, Search, Table2, Mic,
-  ArrowLeft, Copy, Loader2, Upload, Hammer, ChevronRight, Users, Star, Coins, MonitorSmartphone,
+  ArrowLeft, Copy, Loader2, Upload, Hammer, ChevronRight, Users, Star, Coins, MonitorSmartphone, Trophy,
 } from 'lucide-react'
 import { workshopSkillMeta } from '../core/workshopSkills'
 import type { Account } from '../core/types'
@@ -19,6 +19,7 @@ import { GalleryView } from './GalleryView'
 import { AccountPoolTool } from './AccountPoolTool'
 import { PointsAutoTool } from './PointsAutoTool'
 import { RemoteDesktopTool } from './RemoteDesktopTool'
+import { GithubRankTool } from './GithubRankTool'
 import { FreeGamesTool } from './FreeGamesTool'
 import { SteamDealsTool } from './SteamDealsTool'
 import { WatchTool } from './WatchTool'
@@ -33,7 +34,7 @@ import type { AppSettings } from '../core/types'
 import type { ServiceController } from '../core/useServiceController'
 import { RefreshCw, Film, MessagesSquare, Download, Gamepad2, Tv, BadgePercent, Mail, Globe } from 'lucide-react'
 
-type ToolId = 'hub' | 'files' | 'summary' | 'polish' | 'webcheck' | 'table' | 'translate' | 'image' | 'video' | 'docqa' | 'gallery' | 'dailycheckin' | 'accountpool' | 'pointsauto' | 'remotedesktop' | 'freegames' | 'watch' | 'steamdeals' | 'mail' | 'translator'
+type ToolId = 'hub' | 'files' | 'summary' | 'polish' | 'webcheck' | 'table' | 'translate' | 'image' | 'video' | 'docqa' | 'gallery' | 'dailycheckin' | 'accountpool' | 'pointsauto' | 'remotedesktop' | 'githubrank' | 'freegames' | 'watch' | 'steamdeals' | 'mail' | 'translator'
 
 /** 工具页共用：加载可选对话路线（免费模型 + 自有账户） */
 export function useRouteData(accounts: Account[]) {
@@ -491,6 +492,7 @@ export function WorkshopView({ accounts, sessionPwd, notify, onOpenTab, settings
   // v0.1.611：积分自动化独立页（与账户池并列，只管赚积分）
   if (tool === 'pointsauto') return <PointsAutoTool sessionPwd={sessionPwd} notify={notify} onBack={back} onOpenPool={() => setTool('accountpool')} onUnlock={onUnlock} />
   if (tool === 'remotedesktop') return <RemoteDesktopTool notify={notify} onBack={back} />
+  if (tool === 'githubrank') return <GithubRankTool notify={notify} onBack={back} />
   if (tool === 'freegames') return <FreeGamesTool sessionPwd={sessionPwd} onUnlock={onUnlock ?? (() => {})} notify={notify} onBack={back} />
   if (tool === 'steamdeals') return <SteamDealsTool notify={notify} onBack={back} />
   if (tool === 'watch') return <WatchTool accounts={accounts} sessionPwd={sessionPwd} onUnlock={onUnlock ?? (() => {})} notify={notify} onBack={back} />
@@ -562,6 +564,7 @@ export function WorkshopView({ accounts, sessionPwd, notify, onOpenTab, settings
         { id: 'accountpool', ...workshopSkillMeta('accountpool'), tag: '账号池', grad: 'g4', icon: <Users size={21} />, action: () => setTool('accountpool'), isNew: true },
         { id: 'pointsauto', ...workshopSkillMeta('pointsauto'), tag: '赚积分', grad: 'g3', icon: <Coins size={21} />, action: () => setTool('pointsauto'), isNew: true },
         { id: 'remotedesktop', ...workshopSkillMeta('remotedesktop'), tag: '远程桌面', grad: 'g5', icon: <MonitorSmartphone size={21} />, action: () => setTool('remotedesktop'), isNew: true },
+        { id: 'githubrank', ...workshopSkillMeta('githubrank'), tag: 'Star 排行', grad: 'g6', icon: <Trophy size={21} />, action: () => setTool('githubrank'), isNew: true },
       ],
     },
   ]

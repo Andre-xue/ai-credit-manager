@@ -1,0 +1,195 @@
+// 开源排行（v0.1.621，预览 github-kai-yuan-pai-xing-yu-lan 定版）：
+// 平台七标签 + 分类两行平均（8+7）+ Star 降序 + 分页九宫格；
+// 点卡详情横向简介/地址双页签，地址头部链接+下载直链，中部六平台各页安装。
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, Star, GitFork, RefreshCw, Copy, Download, ExternalLink, Search, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
+import {
+  RANK_PLATS, RANK_CATS, filterRank, rankPage, fetchRankItems, loadRankCache, isCacheToday,
+  fetchLatestRelease, assetPlat, installSteps,
+  type RankItem, type RankPlat, type LatestRelease,
+} from '../core/githubRank'
+import { openExternal } from '../core/openExternal'
+
+const PLAT_NAME: Record<RankPlat, string> = { windows: 'Windows', macos: 'macOS', linux: 'Linux', android: '安卓', ios: 'iOS', docker: 'Docker' }
+const fmt = (n: number) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
+const fmtSize = (n: number) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
+
+export function GithubRankTool({ notify, onBack }: { notify: (m: string) => void; onBack: () => void }) {
+  const [items, setItems] = useState<RankItem[]>(() => loadRankCache()?.items ?? [])
+  const [updatedAt, setUpdatedAt] = useState<number | null>(() => loadRankCache()?.at ?? null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [plat, setPlat] = useState<RankPlat | 'all'>('all')
+  const [cat, setCat] = useState('全部')
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
+  const [detail, setDetail] = useState<RankItem | null>(null)
+
+  const refresh = async (force: boolean) => {
+    const cache = loadRankCache()
+    if (!force && cache && isCacheToday(cache.at)) return
+    setBusy(true); setErr('')
+    try {
+      const fresh = await fetchRankItems()
+      setItems(fresh); setUpdatedAt(Date.now())
+    } catch (e) {
+      setErr(`拉取失败：${e instanceof Error ? e.message : String(e)}${cache ? '，显示缓存数据' : ''}`)
+    } finally { setBusy(false) }
+  }
+  useEffect(() => { void refresh(false) }, []) // 每日自动更新
+
+  const filtered = useMemo(() => filterRank(items, plat, cat, query), [items, plat, cat, query])
+  const { pageItems, pages, page: cur } = rankPage(filtered, page)
+  const pick = (fn: () => void) => { fn(); setPage(1) }
+
+  if (detail) return <RankDetail item={detail} notify={notify} onBack={() => setDetail(null)} />
+
+  return (
+    <div className="gr-page">
+      <div className="gr-head">
+        <button className="btn sm ghost" onClick={onBack}><ArrowLeft size={14} /> 返回</button>
+        <h3>开源排行</h3>
+        <span className="gr-updated">
+          {busy ? '拉取中…' : updatedAt ? `数据更新于 ${new Date(updatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : '暂无数据'}
+        </span>
+        <button className="btn sm" disabled={busy} onClick={() => void refresh(true)}>
+          {busy ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} 刷新星数
+        </button>
+      </div>
+      {err && <div className="gr-err">{err}</div>}
+      <div className="gr-plats" role="tablist" aria-label="平台">
+        {RANK_PLATS.map(p => (
+          <button key={p.id} role="tab" aria-selected={plat === p.id} className={`gr-tab ${plat === p.id ? 'on' : ''}`}
+            onClick={() => pick(() => setPlat(p.id))}>{p.name}</button>
+        ))}
+        <label className="gr-search"><Search size={14} />
+          <input placeholder="搜项目…" value={query} onChange={e => pick(() => setQuery(e.target.value))} />
+        </label>
+      </div>
+      <div className="gr-cats" role="tablist" aria-label="分类">
+        {['全部', ...RANK_CATS].map(c => (
+          <button key={c} role="tab" aria-selected={cat === c} className={`gr-cat ${cat === c ? 'on' : ''}`}
+            onClick={() => pick(() => setCat(c))}>{c}</button>
+        ))}
+      </div>
+      {pageItems.length === 0 ? (
+        <div className="gr-empty">{busy ? '正在从 GitHub 拉取排行…' : '没有匹配的项目，换个平台或分类看看。'}</div>
+      ) : (
+        <div className="gr-grid">
+          {pageItems.map((it, i) => {
+            const rank = (cur - 1) * 9 + i + 1
+            return (
+              <button key={it.repo} className="gr-card" onClick={() => setDetail(it)}>
+                <span className="gr-card-top">
+                  <span className={`gr-rank ${rank <= 3 ? 'top' : ''}`}>{rank}</span>
+                  <b className="gr-repo">{it.repo.split('/')[1]}</b>
+                  <span className="gr-catbadge">{it.cat}</span>
+                </span>
+                <span className="gr-owner">{it.repo}</span>
+                <span className="gr-desc">{it.desc}</span>
+                <span className="gr-meta">
+                  <span><Star size={13} /> {fmt(it.stars)}</span>
+                  <span><GitFork size={13} /> {fmt(it.forks)}</span>
+                  {it.language && <span>{it.language}</span>}
+                </span>
+                <span className="gr-plats-mini">{it.plats.map(p => <em key={p}>{PLAT_NAME[p]}</em>)}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+      <div className="gr-pager">
+        <button className="btn sm ghost" disabled={cur <= 1} onClick={() => setPage(cur - 1)}><ChevronLeft size={14} /> 上一页</button>
+        <span>第 {cur} / {pages} 页 · 共 {filtered.length} 个 · 每页 9 个</span>
+        <button className="btn sm ghost" disabled={cur >= pages} onClick={() => setPage(cur + 1)}>下一页 <ChevronRight size={14} /></button>
+      </div>
+    </div>
+  )
+}
+
+function RankDetail({ item, notify, onBack }: { item: RankItem; notify: (m: string) => void; onBack: () => void }) {
+  const [tab, setTab] = useState<'intro' | 'addr'>('intro')
+  const [instPlat, setInstPlat] = useState<RankPlat>(item.plats[0] ?? 'macos')
+  const [rel, setRel] = useState<LatestRelease | null | 'loading' | 'error'>('loading')
+  useEffect(() => {
+    let dead = false
+    fetchLatestRelease(item.repo)
+      .then(r => { if (!dead) setRel(r) })
+      .catch(() => { if (!dead) setRel('error') })
+    return () => { dead = true }
+  }, [item.repo])
+
+  const copy = async (text: string) => {
+    try { await navigator.clipboard.writeText(text); notify('已复制') } catch { notify('复制失败，请长按手动复制') }
+  }
+  const inst = installSteps(item, instPlat)
+  const repoUrl = `https://github.com/${item.repo}`
+
+  return (
+    <div className="gr-page">
+      <div className="gr-head">
+        <button className="btn sm ghost" onClick={onBack}><ArrowLeft size={14} /> 返回排行</button>
+        <h3>{item.repo}</h3>
+        <span className="gr-catbadge">{item.cat}</span>
+      </div>
+      <div className="gr-detail-tabs" role="tablist" aria-label="详情">
+        <button role="tab" aria-selected={tab === 'intro'} className={`gr-tab ${tab === 'intro' ? 'on' : ''}`} onClick={() => setTab('intro')}>简介</button>
+        <button role="tab" aria-selected={tab === 'addr'} className={`gr-tab ${tab === 'addr' ? 'on' : ''}`} onClick={() => setTab('addr')}>地址</button>
+      </div>
+
+      {tab === 'intro' ? (
+        <div className="gr-intro">
+          <p className="gr-intro-desc">{item.desc}</p>
+          <div className="gr-facts">
+            <span><Star size={14} /> Star {item.stars.toLocaleString()}</span>
+            <span><GitFork size={14} /> Fork {item.forks.toLocaleString()}</span>
+            {item.language && <span>语言 {item.language}</span>}
+            {item.license && <span>许可证 {item.license}</span>}
+            <span>平台 {item.plats.map(p => PLAT_NAME[p]).join(' / ')}</span>
+            {rel !== 'loading' && rel !== 'error' && rel && <span>最新版 {rel.tag}（{rel.publishedAt.slice(0, 10)}）</span>}
+            {item.updatedAt && <span>最近更新 {item.updatedAt.slice(0, 10)}</span>}
+          </div>
+        </div>
+      ) : (
+        <div className="gr-addr">
+          <div className="gr-links">
+            <button className="gr-link" onClick={() => void openExternal(repoUrl)}><ExternalLink size={14} /> {repoUrl}</button>
+            <button className="gr-link" onClick={() => void openExternal(`${repoUrl}/releases`)}><ExternalLink size={14} /> {repoUrl}/releases</button>
+            {item.homepage && <button className="gr-link" onClick={() => void openExternal(item.homepage)}><ExternalLink size={14} /> {item.homepage}</button>}
+          </div>
+          <div className="gr-downloads">
+            <b>最新版下载{rel !== 'loading' && rel !== 'error' && rel ? `（${rel.tag}）` : ''}</b>
+            {rel === 'loading' && <span className="gr-note">正在拉取最新 Release…</span>}
+            {rel === 'error' && <span className="gr-note">拉取失败（可能触发 GitHub 限额），点上方 releases 链接直达。</span>}
+            {rel === null && <span className="gr-note">该项目未发 Release，按下方平台页源码安装。</span>}
+            {rel !== 'loading' && rel !== 'error' && rel && (
+              rel.assets.length === 0
+                ? <span className="gr-note">最新版无安装包附件，点 releases 链接查看。</span>
+                : <div className="gr-assets">{rel.assets.map(a => (
+                  <button key={a.name} className="gr-asset" onClick={() => void openExternal(a.url)}>
+                    <Download size={14} /> {a.name} <em>{assetPlat(a.name) ? PLAT_NAME[assetPlat(a.name)!] : ''} {fmtSize(a.size)}</em>
+                  </button>
+                ))}</div>
+            )}
+          </div>
+          <div className="gr-inst-plats" role="tablist" aria-label="安装平台">
+            {(Object.keys(PLAT_NAME) as RankPlat[]).map(p => (
+              <button key={p} role="tab" aria-selected={instPlat === p}
+                className={`gr-tab ${instPlat === p ? 'on' : ''} ${item.plats.includes(p) ? '' : 'dim'}`}
+                onClick={() => setInstPlat(p)}>{PLAT_NAME[p]}</button>
+            ))}
+          </div>
+          <div className="gr-inst">
+            <b>{PLAT_NAME[instPlat]} 安装方法{inst.supported ? '' : '（暂无官方版）'}</b>
+            {inst.steps.map(s => <p key={s}>{s}</p>)}
+            {inst.command && (
+              <div className="gr-cmd"><code>{inst.command}</code>
+                <button className="btn sm ghost" onClick={() => void copy(inst.command!)}><Copy size={13} /> 复制</button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
