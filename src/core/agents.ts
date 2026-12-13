@@ -6,6 +6,7 @@ import { PROVIDER_MAP } from '../data/providers'
 import { readLocalStore, writeLocalStore } from './localStore'
 import { isAccountEnabled } from './keyFilters'
 import { categoryForModel, categoryFromNote, isChatCategory, isVoiceConfigAccount, VOICE_CONFIG_CATEGORY } from './modelCategories'
+import { buildDevecoRunArgs, type DevecoRunOpts } from './deveco'
 
 export type AgentKind = 'account' | 'shell'
 export type AgentDispatch = 'cli' | 'open'
@@ -297,6 +298,21 @@ export const AGENT_REGISTRY: AgentDef[] = [
     loginGuide: '在终端运行 CODEX_HOME={dir} codex login，登录要添加的账号（该目录已预置 cli_auth_credentials_store = "file"，登录会落到这个目录的 auth.json）；登录完成后，CLI 界面顶部会显示当前登录的账号，回到这里把条目改成那个名字，就不会认错；最后点「重新检测」',
   },
   {
+    // v0.1.626：DevEco Code（华为 OpenCode 分支）账号登录型——自身华为账号 +
+    // 开发者实名（用户自办），内置免费模型 GLM-5.3 / DeepSeek-V4.1-Flash-1017；
+    // 无可导出 Key/端点，不进账户池、不绑 Key；单账户现有登录（无凭据目录隔离）。
+    id: 'deveco', name: 'DevEco Code', kind: 'account', dispatch: 'cli', aliases: ['DevEco', 'deveco code'],
+    appNames: [], bundleIds: [], cliNames: ['deveco'],
+    headlessCli: true,
+    installPlan: { type: 'npm', pkg: '@deveco/deveco-code' },
+    loginCommandNative: 'deveco',
+    qualification: '内置模型标 Free，每日额度以 DevEco 官方为准（官方未开放剩余额度查询）',
+    installHint: '装 deveco 命令：终端运行 npm install -g @deveco/deveco-code，装完在终端运行 deveco，用华为账号登录并完成开发者实名（登录与实名由你本人在官方流程办理）',
+    cliInstallHint: 'npm install -g @deveco/deveco-code',
+    loginGuide: '在终端运行 deveco，在打开的界面里用华为账号登录，并按官方指引完成开发者实名（登录与实名都由你本人在官方流程办理，魔方不经手账号密码）；完成后回到这里点「重新检测」，即可派活',
+    multiAccountNote: '仅单账户：使用本机 deveco 现有登录（华为账号），魔方只派活与盯进度，不记细账',
+  },
+  {
     id: 'workbuddy-app', name: 'WorkBuddy', kind: 'account', dispatch: 'open',
     appNames: ['WorkBuddy'], bundleIds: [], cliNames: [],
     installHint: '到 workbuddy.cn 下载 WorkBuddy 客户端并登录',
@@ -357,7 +373,7 @@ export function agentDef(id: string): AgentDef | undefined {
 /** 各 CLI 的非交互派活命令（按各自官方 CLI 约定核实；kimi 的 --print 组合待真机核对）。
  *  sessionId 给定时走各家官方续会话形式（DSH --session-id / Codex exec resume / agy --conversation）。 */
 export function buildCliInvocation(
-  agentId: string, taskText: string, sessionId?: string,
+  agentId: string, taskText: string, sessionId?: string, opts?: DevecoRunOpts,
 ): { command: string; args: string[] } | null {
   switch (agentId) {
     case 'pi': return { command: 'pi', args: ['-p', taskText] }
@@ -386,6 +402,9 @@ export function buildCliInvocation(
       args.push('-p', taskText)
       return { command: 'agy', args }
     }
+    // v0.1.626：DevEco run --format json（参数拼装见 deveco.ts，真机核实）
+    case 'deveco':
+      return { command: 'deveco', args: buildDevecoRunArgs(taskText, { ...opts, sessionId: sessionId ?? opts?.sessionId }) }
     default: return null
   }
 }
@@ -399,7 +418,7 @@ export function parseSessionId(output: string): string | null {
     try {
       const o = JSON.parse(t) as Record<string, unknown>
       if (typeof o.thread_id === 'string' && o.thread_id) return o.thread_id
-      for (const k of ['sessionId', 'session_id', 'conversation_id', 'conversationId']) {
+      for (const k of ['sessionId', 'session_id', 'sessionID', 'conversation_id', 'conversationId']) {
         if (typeof o[k] === 'string' && o[k]) return o[k] as string
       }
       if (o.type === 'session' && typeof o.id === 'string' && o.id) return o.id
@@ -451,6 +470,8 @@ export interface AgentSettings {
   /** v0.1.516：Agent 管理页签行里被隐藏的平台 id（仅本机偏好，随本设置一同存本机文件）。
    *  隐藏只是不在设置页显示：不停用、不删数据，不影响检测、派活与记账。 */
   hiddenPlatforms?: string[]
+  /** v0.1.626：账号型 CLI 的模型选择（仅本机偏好；现 DevEco 用：model/variant） */
+  agentModels?: Record<string, { model?: string; variant?: string }>
 }
 
 /** 标记某 Agent 已由真实派活验证过登录可用（幂等：已有标记不覆盖，保留首次时间） */
@@ -693,6 +714,8 @@ export function loadAgentSettings(): AgentSettings {
         ? p.verifiedAgents : {},
       hiddenPlatforms: Array.isArray(p.hiddenPlatforms)
         ? p.hiddenPlatforms.filter((x): x is string => typeof x === 'string') : [],
+      agentModels: (p.agentModels && typeof p.agentModels === 'object' && !Array.isArray(p.agentModels))
+        ? p.agentModels : {},
     }
   } catch { return base }
 }
@@ -1364,6 +1387,23 @@ export function isHeavyTask(text: string, manual?: boolean): boolean {
 export function parseCliUsage(output: string): { inputTokens: number; outputTokens: number; costUsd: number } | null {
   type UsageShape = { input_tokens?: number; output_tokens?: number }
   const lines = output.split('\n').map(l => l.trim()).filter(Boolean)
+  // v0.1.626：DevEco（OpenCode 形）每步 step_finish 带 part.tokens{input,output}+cost，
+  // 是分步量不是总量——全部步求和才是本单用量（只认 step_finish，防重复计）
+  {
+    let inT = 0, outT = 0, cost = 0, hit = false
+    for (const l of lines) {
+      try {
+        const j = JSON.parse(l) as { type?: string; part?: { type?: string; tokens?: { input?: number; output?: number }; cost?: number } }
+        if (j?.type === 'step_finish' && j.part?.tokens) {
+          hit = true
+          inT += j.part.tokens.input ?? 0
+          outT += j.part.tokens.output ?? 0
+          cost += typeof j.part.cost === 'number' ? j.part.cost : 0
+        }
+      } catch { /* 非 JSON 行跳过 */ }
+    }
+    if (hit) return { inputTokens: inT, outputTokens: outT, costUsd: cost }
+  }
   for (let i = lines.length - 1; i >= 0; i--) {
     try {
       // v0.1.515：agy 的 usage 嵌在 result.usage / step_update.usage 里（不是顶层），一并认；
@@ -1510,6 +1550,10 @@ export interface AgentTask {
   attachments?: AgentTaskAttachment[]
   /** v0.1.581：结果目录（工作目录内相对路径，如 AI-Cube-Result/<taskId>） */
   resultDir?: string
+  /** v0.1.626：本单模型快照（DevEco -m；派活当下定格，改设置不影响已排队任务） */
+  modelId?: string
+  /** v0.1.626：本单思考强度快照（DevEco --variant；空 = 模型默认） */
+  variant?: string
 }
 
 export const AGENT_TASKS_KEY = 'acm.agents.tasks.v1'

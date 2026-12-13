@@ -231,6 +231,29 @@ export async function agentRunPoll(runId: string, cursor: number): Promise<Agent
   }
 }
 
+/** 一次性命令捕获（v0.1.626 DevEco models/stats 用）：起进程轮询到退出或超时，
+ *  超时停进程并如实抛错；返回合并输出行与退出码。 */
+export async function agentRunCapture(
+  command: string, args: string[], cwd = '', timeoutMs = 20000,
+): Promise<{ lines: string[]; exitCode: number | null }> {
+  const runId = `capture-${command}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  await agentRunStart(runId, command, args, cwd, [])
+  const deadline = Date.now() + timeoutMs
+  let cursor = 0
+  const lines: string[] = []
+  for (;;) {
+    const poll = await agentRunPoll(runId, cursor)
+    cursor = poll.next
+    lines.push(...poll.lines)
+    if (!poll.running) return { lines, exitCode: poll.exitCode }
+    if (Date.now() > deadline) {
+      await agentRunStop(runId)
+      throw new Error(`${command} ${args[0] ?? ''} 超时（${Math.round(timeoutMs / 1000)} 秒无结果）`)
+    }
+    await new Promise(r => setTimeout(r, 250))
+  }
+}
+
 export async function agentRunStop(runId: string): Promise<void> {
   const inv = invokeFn()
   if (!inv) return

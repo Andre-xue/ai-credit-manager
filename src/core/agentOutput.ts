@@ -229,6 +229,53 @@ function parseCodex(lines: string[]): ParsedCliOutput {
   return out
 }
 
+const DEVECO_TOOL_LABELS: Record<string, string> = {
+  bash: '执行命令', read: '读取文件', write: '写入文件', edit: '修改文件',
+  glob: '查找文件', grep: '搜索代码', list: '列出目录', webfetch: '打开网页',
+  websearch: '搜索网页', task: '派子任务', todowrite: '更新任务清单', patch: '修改文件',
+}
+
+/** DevEco（OpenCode 形 JSON 事件，v0.1.626）：step_start/text/tool_use/step_finish/error。
+ *  text 增量拼最终答复；tool_use 给人话进度；error 抽原文（渲染层人话化+原文折叠）。 */
+function parseDeveco(lines: string[]): ParsedCliOutput {
+  const out: ParsedCliOutput = { progress: [], finalText: '', errorText: '' }
+  let step = 0
+  const texts: string[] = []
+  for (const line of lines) {
+    const t = line.trim()
+    if (!t.startsWith('{')) continue
+    let o: Record<string, unknown> | null = null
+    try { o = asRecord(JSON.parse(t)) } catch { /* 非 JSON 归原始输出 */ }
+    if (!o) continue
+    const type = str(o.type)
+    const part = asRecord(o.part)
+    if (type === 'step_start') {
+      step++
+      out.progress.push(step === 1 ? '会话已建立' : `第 ${step} 步 · 正在处理`)
+    } else if (type === 'text') {
+      const text = str(part?.text)
+      if (text) texts.push(text)
+    } else if (type === 'tool_use') {
+      const tool = str(part?.tool)
+      const label = DEVECO_TOOL_LABELS[tool] ?? '调用工具'
+      const state = asRecord(part?.state)
+      const input = asRecord(state?.input)
+      const arg = clip(str(input?.command) || str(input?.filePath) || str(input?.pattern) || str(input?.url), 70)
+      out.progress.push(arg ? `正在${label}：${arg}` : `正在${label}`)
+      const err = str(state?.error)
+      if (err && !out.errorText) out.errorText = err
+    } else if (type === 'error') {
+      const err = asRecord(o.error)
+      const data = asRecord(err?.data)
+      const e = str(data?.message) || str(err?.message) || str(o.message) || str(err?.name)
+      if (e) out.errorText = e
+    }
+  }
+  if (texts.length) out.finalText = texts.join('\n').trim()
+  out.progress = mergeStepProgress(out.progress)
+  return out
+}
+
 /** 纯文本通道（空壳 CLI）与未知格式：文本行就是进度；Claude Code 的 result 行抽最终答复 */
 function parsePlain(lines: string[]): ParsedCliOutput {
   const out: ParsedCliOutput = { progress: [], finalText: '', errorText: '' }
@@ -303,6 +350,7 @@ export function parseCliOutput(agentId: string, lines: string[]): ParsedCliOutpu
     case 'dsh': return parseDsh(lines)
     case 'antigravity': return parseAgy(lines)
     case 'codex-desktop': return parseCodex(lines)
+    case 'deveco': return parseDeveco(lines)
     default: return parsePlain(lines)
   }
 }

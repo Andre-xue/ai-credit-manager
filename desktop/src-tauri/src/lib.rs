@@ -1132,7 +1132,7 @@ fn agent_version_line_ok(line: &str) -> bool {
 /// v0.1.511（③）：与派活同口径补 PATH（此前裸跑，dsh 这种 env node 脚本必报 env: node，
 /// 报错行还被当成版本号显示在 Agent 管理里）；退出非零或输出像报错一律返回空串。
 fn agent_cli_version(path: &std::path::Path, name: &str) -> String {
-    if !matches!(name, "dsh" | "codex" | "agy") { return String::new() }
+    if !matches!(name, "dsh" | "codex" | "agy" | "deveco") { return String::new() }
     let out = match std::process::Command::new(path).arg("--version")
         .env("PATH", agent_child_path(path)).output() {
         Ok(o) => o,

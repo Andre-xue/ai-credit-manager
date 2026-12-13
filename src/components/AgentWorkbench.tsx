@@ -24,7 +24,7 @@ import {
   buildMasterPrompt, parseMasterPlan, resolvePlanAgent, buildReviewPrompt, parseReviewVerdict,
 } from '../core/agentRelay'
 import {
-  agentDetect, agentLaunchApp, agentRunStart, agentRunPoll, agentRunStop, agentClipboardWrite,
+  agentDetect, agentLaunchApp, agentRunStart, agentRunPoll, agentRunStop, agentRunCapture, agentClipboardWrite,
   agentVaultBaseline, agentVaultPoll, agentVaultList, agentVaultRestore, agentVaultDeleteEntries, agentVaultPrune,
   agentVaultStats, agentVaultDeleteBaseline, agentAccountsProbe,
   entryProbeIn, agentAgyUnlockKeychain, agentGitInfo, agentWorktreeAdd, agentWorktreeDiff,
@@ -50,7 +50,8 @@ import { parseCliOutput, parseCliIdentity, cleanRawTailForDisplay } from '../cor
 import { runDelivery, deliveryPresentation, deliveryChipLabel, createBridgeDeliveryProvider } from '../core/agentDelivery'
 import { WORKSHOP_SKILLS, buildSkillTaskText, type WorkshopSkill } from '../core/workshopSkills'
 import { buildUsageView, buildModelChoices, usageBarItems } from '../core/agentUsageView'
-import { entryQuotaView, quotaHint, loadQuotaCache } from '../core/agentQuota'
+import { entryQuotaView, agentQuotaView, quotaHint, loadQuotaCache } from '../core/agentQuota'
+import { DEVECO_FALLBACK_MODELS, DEVECO_VARIANTS, parseDevecoModels, resolveDevecoModel } from '../core/deveco'
 import {
   claimSessionPrune, getAgentWorkbenchCache, getDetectInFlight, isAgentDetectFresh, mergeDetectResults,
   setAgentWorkbenchCache, setDetectInFlight, shouldRefreshDetectBeforeDispatch, type AgentWorkbenchCache,
@@ -192,6 +193,17 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
   const [vaultEntriesExpanded, setVaultEntriesExpanded] = useState(false)
   const [accountStatus, setAccountStatus] = useState<Record<string, AgentAccountStatus>>(initialCache.accountStatus)
   const [detectPending, setDetectPending] = useState(() => desktop && !isAgentDetectFresh(initialCache.fullDetectAt, Date.now()))
+  // v0.1.626：DevEco 模型清单动态拉取（deveco models），拉不到回落内置两模型并标注
+  const [devecoModels, setDevecoModels] = useState<{ models: string[]; fromFallback: boolean }>({ models: [...DEVECO_FALLBACK_MODELS], fromFallback: true })
+  const devecoCliPath = detectMap.deveco?.cliPath ?? ''
+  useEffect(() => {
+    if (!desktop || !devecoCliPath) return
+    let alive = true
+    void agentRunCapture('deveco', ['models'], '', 20000)
+      .then(r => { if (alive) setDevecoModels(parseDevecoModels(r.lines.join('\n'))) })
+      .catch(() => { if (alive) setDevecoModels({ models: [...DEVECO_FALLBACK_MODELS], fromFallback: true }) })
+    return () => { alive = false }
+  }, [desktop, devecoCliPath])
   // v0.1.519（①）：派活卡草稿快照（挂载时读一次；恢复口径见 resolveDispatchDraft）
   const [initialDraft] = useState<AgentDispatchDraft>(() =>
     resolveDispatchDraft(loadDispatchDraft(), loadAgentSettings().vault.workdir))
@@ -887,7 +899,7 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
       if ('error' in keyEnv) { fail(keyEnv.error, rDef.name); return }
       reviewEnvPairs = [...reviewEnvPairs, ...keyEnv.pairs]
     }
-    const inv = buildCliInvocation(rDef.id, prompt)
+    const inv = buildCliInvocation(rDef.id, prompt, undefined, rDef.id === 'deveco' ? { workdir: task.workdir || undefined, model: resolveDevecoModel(settingsRef.current.agentModels?.deveco?.model, devecoModels.models), variant: settingsRef.current.agentModels?.deveco?.variant ?? '' } : undefined)
     if (!inv) { fail('审查者没有 CLI 派活方式', rDef.name); return }
     const runId = `review-${task.id}`
     try {
@@ -945,7 +957,7 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
         if ('error' in keyEnv) { fail(keyEnv.error); continue }
         envPairs = [...envPairs, ...keyEnv.pairs]
       }
-      const inv = buildCliInvocation(rDef.id, prompt)
+      const inv = buildCliInvocation(rDef.id, prompt, undefined, rDef.id === 'deveco' ? { workdir: target.raceWorktree ?? target.workdir, model: resolveDevecoModel(settingsRef.current.agentModels?.deveco?.model, devecoModels.models), variant: settingsRef.current.agentModels?.deveco?.variant ?? '' } : undefined)
       if (!inv) { fail('审查者没有 CLI 派活方式'); continue }
       const runId = `race-review-${target.id}`
       try {
@@ -1179,7 +1191,14 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
         }
       }
       // v0.1.517：DSH 不再带 511 的账号路线覆盖层（--patch），走默认 official 路线
-      const inv = buildCliInvocation(def.id, task.text, task.sessionId)
+      // v0.1.626：DevEco 带 --dir/-m/--variant/-f 附件（模型快照优先，缺省用当前设置）
+      const devecoPick = settingsRef.current.agentModels?.deveco
+      const inv = buildCliInvocation(def.id, task.text, task.sessionId, def.id === 'deveco' ? {
+        workdir: effWorkdir || undefined,
+        model: resolveDevecoModel(task.modelId ?? devecoPick?.model, devecoModels.models),
+        variant: task.variant ?? devecoPick?.variant ?? '',
+        files: (task.attachments ?? []).filter(a => a.kind !== 'project').map(a => a.path).filter(Boolean),
+      } : undefined)
       if (!inv) { updateTask(task.id, { status: 'failed', endedAt: Date.now(), note: '该 Agent 没有 CLI 派活方式' }); return }
       try {
         await agentRunStart(task.id, inv.command, inv.args, effWorkdir, envPairs)
@@ -1195,7 +1214,7 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
     } finally {
       startingRef.current.delete(task.id)
     }
-  }, [updateTask, buildRunEnv, deliverToApp, resolveEntryCred, touchEntryUsed, buildDshEntryEnv, ensureEntryUnlocked, ensureFreshDetect])
+  }, [updateTask, buildRunEnv, deliverToApp, resolveEntryCred, touchEntryUsed, buildDshEntryEnv, ensureEntryUnlocked, ensureFreshDetect, devecoModels])
 
   // 调度：排队任务按并行上限 + 重活锁启动
   useEffect(() => {
@@ -1924,6 +1943,11 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
       workdir: workdir.trim(), heavy, outsideOk: noVaultCoverage ? outsideOk : false,
       status: 'queued', output: [], createdAt: Date.now(),
       ...(pendingReview ? { forceReview: true } : {}),
+      // v0.1.626：DevEco 模型/强度快照定格在本单
+      ...(agentId === 'deveco' ? {
+        modelId: resolveDevecoModel(settings.agentModels?.deveco?.model, devecoModels.models),
+        variant: settings.agentModels?.deveco?.variant ?? '',
+      } : {}),
       ...(skillPick ? { title: `【技能 · ${skillPick.name}】${effectiveRaw.split('\n')[0].slice(0, 48)}` } : {}),
     }
     // 主控不合格（已隐藏/未启用/未安装或不可用）时自动回退到第一个可用并在任务卡标注（不静默换人）
@@ -2176,6 +2200,13 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
         // v0.1.558（⑦）：手机可指定派给哪个条目——逐项校验给人话，不合法不许
         // 静默换人；不带 entryId 时维持现行「第一个已启用可派活条目」。
         let entry = entryId ? st.accounts.find(e => e.id === entryId) : undefined
+        // v0.1.626：手机选 DevEco（无条目型，entryId=agent:deveco）——双开关校验同口径
+        if (!specifiedDef && entryId === 'agent:deveco') {
+          if (isAgentHidden(st.hiddenPlatforms, 'deveco')) throw new Error('DevEco Code 在 Mac 上已隐藏，请刷新后重新选')
+          if (!st.enabled.deveco) throw new Error('DevEco Code 的平台开关在 Mac 上没有打开，请先在 Mac 工作台启用，或换一个')
+          specifiedDef = agentDef('deveco')
+          entry = undefined
+        }
         if (specifiedDef) {
           entry = specifiedEntry
         } else if (entryId) {
@@ -2203,6 +2234,10 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
           workdir: st.vault.workdir || '', heavy: false, outsideOk: !st.vault.enabled,
           status: 'queued', output: [], createdAt: Date.now(),
           ...(entry ? { accountEntryId: entry.id } : {}),
+          ...(def.id === 'deveco' ? {
+            modelId: resolveDevecoModel(st.agentModels?.deveco?.model, devecoModels.models),
+            variant: st.agentModels?.deveco?.variant ?? '',
+          } : {}),
           ...(specifiedReviewerId ? { reviewerAgentId: specifiedReviewerId, forceReview: true } : {}),
           ...(opts?.source ? { source: opts.source } : {}),
           ...(opts?.botTaskId ? { botTaskId: opts.botTaskId } : {}),
@@ -2255,7 +2290,16 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
               entryId: e.id, entryLabel: entryDisplayName(e), agentName: def.name,
               quotaText: hint?.text ?? '',
             }
-          }),
+          })
+          // v0.1.626：DevEco 无账户条目（单账户现有登录），手机远程派活目标单独补上；
+          // 双开关（显示+启用）与命令已装才出现，entryId 用 agent: 前缀与条目区分
+          .concat((() => {
+            const def = agentDef('deveco')!
+            if (!isAgentSelectable(settingsRef.current.enabled, settingsRef.current.hiddenPlatforms, 'deveco')) return []
+            if (!detectMapRef.current.deveco?.cliPath) return []
+            const hint = quotaHint(agentQuotaView(def, undefined, nativeEntryId('deveco'), quotasRef.current, quotaCache, Date.now()))
+            return [{ entryId: 'agent:deveco', entryLabel: '默认（现有登录）', agentName: def.name, quotaText: hint?.text ?? '' }]
+          })()),
       }),
     }
     registerRemoteTaskHandlers(remoteHandlers)
@@ -2625,6 +2669,37 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
                 </div>
               )
             })()}
+            {targetAgent === 'deveco' && (
+              <div className="aw-entry-row">
+                <span className="aw-entry-label">DevEco 模型：</span>
+                <select
+                  className="aw-target"
+                  value={resolveDevecoModel(settings.agentModels?.deveco?.model, devecoModels.models)}
+                  onChange={e => setSettings(prev => {
+                    const next = { ...prev, agentModels: { ...(prev.agentModels ?? {}), deveco: { ...(prev.agentModels?.deveco ?? {}), model: e.target.value } } }
+                    saveAgentSettings(next)
+                    return next
+                  })}
+                  title="DevEco 内置免费模型（deveco models 动态拉取）"
+                >
+                  {devecoModels.models.map(m => <option key={m} value={m}>{m.replace(/^deveco\//, '')}（Free）</option>)}
+                </select>
+                <span className="aw-entry-label">思考强度：</span>
+                <select
+                  className="aw-target"
+                  value={settings.agentModels?.deveco?.variant ?? ''}
+                  onChange={e => setSettings(prev => {
+                    const next = { ...prev, agentModels: { ...(prev.agentModels ?? {}), deveco: { ...(prev.agentModels?.deveco ?? {}), variant: e.target.value } } }
+                    saveAgentSettings(next)
+                    return next
+                  })}
+                  title="--variant 思考强度；模型不支持时派活会如实报错"
+                >
+                  {DEVECO_VARIANTS.map(v => <option key={v || 'default'} value={v}>{v || '默认'}</option>)}
+                </select>
+                {devecoModels.fromFallback && <span className="aw-note">模型清单未拉到，显示内置清单</span>}
+              </div>
+            )}
             {appliedTemplate && templatePlaceholders.length > 0 && (
               <div className={`aw-fill-row ${fillAlert ? 'alert' : ''}`}>
                 <span className="aw-fill-label">补全模板信息</span>

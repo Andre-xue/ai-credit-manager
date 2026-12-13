@@ -26,9 +26,9 @@ const settings = (patch: Partial<AgentSettings> = {}): AgentSettings => ({
 const det = (id: string, installed = true) => ({ id, installed, via: installed ? 'cli' : '', path: '' })
 
 describe('注册表分类与资格', () => {
-  it('两类齐全：账号型 5 家、空壳型 5 家', () => {
+  it('两类齐全：账号型 6 家（含 DevEco）、空壳型 5 家', () => {
     expect(AGENT_REGISTRY.filter(a => a.kind === 'account').map(a => a.id))
-      .toEqual(['dsh', 'antigravity', 'codex-desktop', 'workbuddy-app', 'qoder-app'])
+      .toEqual(['dsh', 'antigravity', 'codex-desktop', 'deveco', 'workbuddy-app', 'qoder-app'])
     expect(AGENT_REGISTRY.filter(a => a.kind === 'shell').map(a => a.id))
       .toEqual(['pi', 'opencode', 'qwen-code', 'kimi-code', 'claude-code'])
   })

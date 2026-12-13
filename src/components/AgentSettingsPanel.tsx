@@ -18,12 +18,13 @@ import {
   type AgentSettings, type AgentDetectResult, type KeyBinding, type AgentDef, type AgentLedgerEntry, type AgentAccountEntry,
 } from '../core/agents'
 import {
-  agentAccountsProbe, agentAccountCreateDir, agentAccountDeleteDir, agentWhich, agentRunStart, agentRunPoll, agentRunStop,
+  agentAccountsProbe, agentAccountCreateDir, agentAccountDeleteDir, agentWhich, agentRunStart, agentRunPoll, agentRunStop, agentRunCapture,
   entryProbeIn, agentAgySetupEntry, agentAgyEnsureSearchList, splitAgySetupError,
   type AgentAccountStatus, type AgentAccountProbeIn,
 } from '../core/agentBridge'
 import { selectPruneVictims, vaultTotals, formatBytes, formatDuration, type VaultEntry } from '../core/agentVault'
 import { JellyToggle } from './agentUi'
+import { DEVECO_FALLBACK_MODELS, parseDevecoModels, parseDevecoStats } from '../core/deveco'
 
 type Cat = 'agents' | 'relay' | 'quota' | 'vault' | 'master' | 'remote'
 
@@ -153,6 +154,28 @@ export function AgentSettingsPanel({ settings, onChange, accounts, quotas, detec
   const [deleting, setDeleting] = useState(false)
   // v0.1.516：平台页签式布局——当前选中平台、显示设置面板与分区分折叠的展开态
   const [selPlatform, setSelPlatform] = useState('antigravity')
+  // v0.1.626：DevEco 详情打开时拉 models + stats（本地已用）；拉不到如实标注回落/灰字
+  const [devecoInfo, setDevecoInfo] = useState<{ models: string[]; fromFallback: boolean; stats: string | null; loading: boolean }>(
+    { models: [...DEVECO_FALLBACK_MODELS], fromFallback: true, stats: null, loading: false })
+  const devecoCliPath = detectMap.deveco?.cliPath ?? ''
+  useEffect(() => {
+    if (selPlatform !== 'deveco' || !devecoCliPath) return
+    let alive = true
+    setDevecoInfo(prev => ({ ...prev, loading: true }))
+    void Promise.allSettled([
+      agentRunCapture('deveco', ['models'], '', 20000),
+      agentRunCapture('deveco', ['stats'], '', 20000),
+    ]).then(([m, s]) => {
+      if (!alive) return
+      setDevecoInfo({
+        models: m.status === 'fulfilled' ? parseDevecoModels(m.value.lines.join('\n')).models : [...DEVECO_FALLBACK_MODELS],
+        fromFallback: m.status !== 'fulfilled' || parseDevecoModels(m.value.lines.join('\n')).fromFallback,
+        stats: s.status === 'fulfilled' ? parseDevecoStats(s.value.lines.join('\n')) : null,
+        loading: false,
+      })
+    })
+    return () => { alive = false }
+  }, [selPlatform, devecoCliPath])
   const [displayOpen, setDisplayOpen] = useState(false)
   const [statusOpen, setStatusOpen] = useState(true)
   const [accountsOpen, setAccountsOpen] = useState(true)
@@ -540,6 +563,16 @@ export function AgentSettingsPanel({ settings, onChange, accounts, quotas, detec
         </div>
         <UsageLine u={agentUsage(ledger, def.id, Date.now())} />
         <QuotaArea view={agentQuotaView(def, undefined, nativeEntryId(def.id), quotas, quotaCache, Date.now())} />
+        {def.id === 'deveco' && (
+          <div className="aw-note">
+            <div>可用模型（{devecoInfo.fromFallback ? '内置清单，deveco models 未拉到' : 'deveco models 实时拉取'}）：{devecoInfo.models.map(m => `${m.replace(/^deveco\//, '')}（Free）`).join(' · ')}；派活卡选 DevEco Code 时可切换模型与思考强度。</div>
+            {devecoInfo.loading
+              ? <div>正在读取本机已用统计（deveco stats）…</div>
+              : devecoInfo.stats
+                ? <><div>本机已用统计（deveco stats，非官方剩余额度）：</div><pre className="asp-install-out">{devecoInfo.stats}</pre></>
+                : <div>本机已用统计暂读不到（deveco stats 无输出或未登录），剩余额度以 DevEco 官方为准。</div>}
+          </div>
+        )}
         <div className="aw-note">{def.multiAccountNote}</div>
         {keychainUnknown && !verifiedAt && <div className="aw-note">登录态由系统钥匙串保管，魔方读不到，以派活结果为准；派活成功一次后这里会显示「已验证」。</div>}
         {def.loginCommandNative && !(keychainUnknown && !!verifiedAt) && (
@@ -549,7 +582,7 @@ export function AgentSettingsPanel({ settings, onChange, accounts, quotas, detec
             </button>
             {loginOpen[def.id] && (
               <div className="asp-login-box">
-                <div className="aw-note">登录由你本人在官方流程里完成，魔方不经手账号密码。在终端运行下面这条命令，在打开的界面里用 Google 账号登录，完后点上方「重新检测」：</div>
+                <div className="aw-note">{def.loginGuide || '登录由你本人在官方流程里完成，魔方不经手账号密码。在终端运行下面这条命令完成登录，完后点上方「重新检测」：'}</div>
                 <code className="asp-install-cmd">{def.loginCommandNative}</code>
                 <button className="btn sm ghost" onClick={() => { void navigator.clipboard?.writeText(def.loginCommandNative ?? ''); notify('登录命令已复制，去终端粘贴运行') }}>复制命令</button>
               </div>
