@@ -6,7 +6,7 @@ import {
   Send, Square, Plus, ChevronDown, ChevronUp, ChevronRight, Copy, Volume2, VolumeX,
   Phone, Layers, ExternalLink, Info, Loader2, FileText, Image as ImageIcon, Video, X, RotateCcw, Mic,
   Search, Download, Database, BookMarked, Columns2, Trash2, MessagesSquare, ArrowLeft, Check, Globe, Shuffle, Lock, Power, Gauge,
-  Pin, PinOff, GripHorizontal, History, RefreshCw,
+  Pin, PinOff, GripHorizontal, History, RefreshCw, Zap,
 } from 'lucide-react'
 import {
   loadHistory, rotateConversationId,
@@ -1118,6 +1118,29 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     try { await probeOneTarget(target) } finally { setProbeSingleId('') }
   }
 
+  // 633 手机闪电测活：真测当前选中平台（优先已选模型目标），延迟/可用/失败原文落定
+  const [platProbe, setPlatProbe] = useState<{ busy: boolean; ok: boolean | null; text: string }>({ busy: false, ok: null, text: '' })
+  const probeCurrentPlatform = async () => {
+    if (platProbe.busy) return
+    const targets = probeTargetsRef.current.filter(x => x.platformKey === platformKey)
+    const target = targets.find(x => x.id === model) ?? targets.find(x => x.autoProbe) ?? targets[0]
+    if (!target) { setPlatProbe({ busy: false, ok: false, text: t('当前平台没有可测活的模型') }); return }
+    if (target.accountId && !resolvePwd()) { setPlatProbe({ busy: false, ok: false, text: t('测自有账户平台需先在本页验证主密码') }); return }
+    setPlatProbe({ busy: true, ok: null, text: t('测活中…') })
+    const t0 = Date.now()
+    try { await probeOneTarget(target) } catch { /* 结果已记入探测中心 */ }
+    const r = loadProbeStore().results[target.id]
+    const fresh = r && Date.now() - r.checkedAt < 120_000
+    if (fresh && r.ok) {
+      const ms = r.latencySamples?.length ? Math.round(r.latencySamples[r.latencySamples.length - 1]) : Date.now() - t0
+      setPlatProbe({ busy: false, ok: true, text: `${target.platformName} 可用 · ${ms}ms` })
+    } else if (fresh) {
+      setPlatProbe({ busy: false, ok: false, text: `${target.platformName} 不可用：${r.rawError || r.failReason || t('测活失败')}` })
+    } else {
+      setPlatProbe({ busy: false, ok: false, text: `${target.platformName} ${t('测活无结果（该模型不走聊天测活或凭据不可用）')}` })
+    }
+  }
+
   /** v0.1.603：只重测不可用+待复测清单（换节点/直连后一键复测），结果即时更新分组 */
   const retestUnavailable = async () => {
     if (retesting || probingRef.current) return
@@ -1220,7 +1243,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     setAiPwdBusy(true)
     try {
       const ok = await verifyVault(aiPwdInput)
-      if (!ok) { notify(t('主密码错误')); return }
+      if (!ok) { notify(t('主密码错误'), 'err'); return }
       setAiPwd(aiPwdInput)
       setAiPwdInput('')
       // v0.1.564：手机端验证成功后把密码写进既有「保持解锁」托管通道
@@ -2524,9 +2547,8 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     // 点击即测/面板单测进行中：转圈态（优先于结果渲染，测完由结果接管）
     if (clickProbing.has(id) || probeSingleId === id) return <span className="probe-row-meta"><span className="probe-dot probing" /><small>{t('测速中…')}</small></span>
     const r = probeStore.results[id]
-    // v0.1.506：未测显性化——无结果时不再整行空白（与「测了没数据」无法区分、看着像坏了），
-    // 改渲染浅灰点 + 「未测」小字（与面板 probe-dot none + 指标列「未测」口径一致）
-    if (!r) return <span className="probe-row-meta"><span className="probe-dot none" /><small>{t('未测')}</small></span>
+    // 633：模型列表删未测标记——无结果不渲染，测过才显示点/延迟
+    if (!r) return null
     const med = medianSamples(r.latencySamples)
     return <span className="probe-row-meta">{r.ok
       ? <><span className="probe-dot ok" />{med !== null && <small>{med >= 1000 ? `${(med / 1000).toFixed(1)}s` : `${med}ms`}</small>}</>
@@ -2741,9 +2763,11 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         {!loadingEngines && engines.length > 0 && modelQuery.trim() && engineRows.length === 0 && !pinnedEngine && <div className="ai-model-empty">{t('没有匹配的模型')}</div>}
         {/* v0.1.520：与引擎面板同一偏好在下拉里也要看得见——隐藏了合作模型必须明示，去向是引擎面板的开关 */}
         {momaHiddenCount > 0 && <div className="ai-model-hidden-note">{t('只显示免费通道（仅九天自营）')} · {t('已隐藏 {n} 个合作模型', { n: momaHiddenCount })}</div>}
-        <button className="ai-model-option ai-model-more" onClick={() => { setModelOpen(false); setEnginePanelOpen(true) }}>
-          <span>{t('全部模型与测速')} →</span>
-        </button>
+        {!phoneShell && (
+          <button className="ai-model-option ai-model-more" onClick={() => { setModelOpen(false); setEnginePanelOpen(true) }}>
+            <span>{t('全部模型与测速')} →</span>
+          </button>
+        )}
       </>}
       {currentPlatform && !platformIsAccount && <>
         {pinnedOption && optionRowBtn(pinnedOption, true)}
@@ -2783,14 +2807,14 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
   const reasoningSeg = (
     <span className="ai-reasoning-drop" onPointerDown={e => e.stopPropagation()}>
       <button className="ai-pop-cat ai-reasoning-btn" onClick={() => setReasoningMenuOpen(v => !v)}>
-        <span>{reasoning === 'Off' ? t('关闭') : reasoning}</span><ChevronDown size={12} />
+        <span>{reasoning}</span><ChevronDown size={12} />
       </button>
       {reasoningMenuOpen && (
         <span className="ai-reasoning-menu">
           {REASONING_LEVELS.map(l => (
             <button key={l} className={`ai-reasoning-item ${reasoning === l ? 'active' : ''}`} title={t(REASONING_DESC[l])}
               onClick={() => { setReasoning(l); setReasoningMenuOpen(false); notify(t('{level}：{desc}', { level: l, desc: t(REASONING_DESC[l]) })) }}>
-              {l === 'Off' ? t('关闭') : l}
+              {l}
             </button>
           ))}
         </span>
@@ -2974,7 +2998,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
           {rg.items.map(g => {
             const ms = platformBestMs(g)
             return (
-              <button key={g.platformKey} className={`ai-model-option sheet-row ${g.platformKey === platformKey ? 'active' : ''}`}
+              <button key={g.platformKey} className={`ai-plat-chip ${g.platformKey === platformKey ? 'active' : ''}`}
                 onClick={() => {
                   setPlatformKey(g.platformKey)
                   const first = g.options[0]
@@ -2983,7 +3007,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
                 <span className="ai-plat-name">{g.platformName}</span>
                 {category === '免费模型' && g.options[0]?.freeKind && <span className="ai-model-tag">{t(FREE_KIND_LABEL[g.options[0].freeKind])}</span>}
                 {g.options[0]?.account && !isAccountEnabled(g.options[0].account) && <span className="off-badge">{t('已停用')}</span>}
-                <span className="ai-plat-meta">{t('{n} 个模型', { n: g.options.length })}{ms !== null ? ` · ${ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`}` : ''}</span>
+                {ms !== null && <span className="ai-plat-ms">{ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`}</span>}
               </button>
             )
           })}
@@ -3000,7 +3024,14 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         <button className="ai-pop-icon-btn" title={t('关闭')} onClick={() => setModelOpen(false)}><X size={16} /></button>
       </div>
       <div className="ai-model-pop-cats phone-cats">{phoneCategoryChips}</div>
-      <div className="ai-model-pop-searchrow">{searchControl}{reasoningSeg}</div>
+      <div className="ai-model-pop-searchrow">{searchControl}
+        <button type="button" className={`ai-plat-probe-btn ${platProbe.ok === true ? 'ok' : platProbe.ok === false ? 'bad' : ''}`}
+          title={t('测当前平台活跃状态')} aria-label={t('测当前平台活跃状态')}
+          disabled={platProbe.busy} onClick={() => void probeCurrentPlatform()}>
+          {platProbe.busy ? <Loader2 size={16} className="spin" /> : <Zap size={16} />}
+        </button>
+        {reasoningSeg}</div>
+      {platProbe.text && <div className={`ai-plat-probe-result ${platProbe.ok === true ? 'ok' : platProbe.ok === false ? 'bad' : ''}`}>{platProbe.text}</div>}
       {suggestDropdown}
       <div className="ai-model-sheet-body">
         <div className="ai-model-sheet-sec">{t('平台')}</div>
@@ -3768,7 +3799,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         needPwd={needPwd}
         onUnlock={async (pwd) => {
           const ok = await verifyVault(pwd)
-          if (!ok) { notify(t('主密码错误')); return false }
+          if (!ok) { notify(t('主密码错误'), 'err'); return false }
           setAiPwd(pwd)
           notify(t('已验证，本次会话可正常通话'))
           return true

@@ -38,7 +38,7 @@ import { LOCAL_SERVICE_CHANGED_EVENT } from '../core/localServicesSettings'
 import { startLocalService } from '../core/localServices'
 
 export function VoiceSettings({ notify, accounts, sessionPwd, onUnlock, serviceController }: {
-  notify: (m: string) => void
+  notify: (m: string, kind?: 'ok' | 'err') => void
   accounts: Account[]
   sessionPwd: string
   onUnlock: (pwd: string) => void
@@ -66,7 +66,7 @@ export function VoiceSettings({ notify, accounts, sessionPwd, onUnlock, serviceC
     setVoiceUnlocking(true)
     try {
       const ok = await verifyVault(voicePwdInput)
-      if (!ok) { notify(t('主密码错误')); return }
+      if (!ok) { notify(t('主密码错误'), 'err'); return }
       setVoiceSessionPwd(voicePwdInput)
       onUnlock(voicePwdInput)
       setVoicePwdInput('')

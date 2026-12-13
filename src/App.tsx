@@ -615,7 +615,7 @@ function App() {
   const handleBioUnlock = useCallback(async () => {
     const pwd = await resolveBiometricVaultPassword(t('验证身份以解锁 API Key 管理'))
     if (!pwd) { notify(t('{bio}验证未通过，或未配置解锁凭据（请先在「解锁方式」中开启）', { bio: t(bioLabel) })); return }
-    if (!(await verifyVault(pwd))) { notify('解锁凭据已失效，请重新开启'); return }
+    if (!(await verifyVault(pwd))) { notify('解锁凭据已失效，请重新开启', 'err'); return }
     setKeyPageInitialPwd('')
     window.setTimeout(() => setKeyPageInitialPwd(pwd), 0)
     openTab('keys')
@@ -2191,7 +2191,7 @@ function ProviderLogo({ provider, size = 38 }: { provider: ProviderDefinition; s
 }
 
 /** 链接地址列的图标按钮：点击直达该平台官方「创建 / 管理 Key」页面（地址自动保持最新，见 core/keyUrls） */
-function KeyPageButton({ provider, notify, accountUrl }: { provider: ProviderDefinition; notify: (m: string) => void; accountUrl?: string }) {
+function KeyPageButton({ provider, notify, accountUrl }: { provider: ProviderDefinition; notify: (m: string, kind?: 'ok' | 'err') => void; accountUrl?: string }) {
   const [, setTick] = useState(0)
   useEffect(() => {
     const h = () => setTick(t => t + 1)
@@ -2216,7 +2216,7 @@ function KeyPageButton({ provider, notify, accountUrl }: { provider: ProviderDef
 /** 官方外链按钮：桌面端用系统浏览器打开，Web 端开新标签；失败给出可复制的链接提示 */
 function OutLink({ url, label, className = 'btn sm ghost', title, notify, style }: {
   url: string; label: React.ReactNode; className?: string; title?: string;
-  notify: (m: string) => void; style?: React.CSSProperties
+  notify: (m: string, kind?: 'ok' | 'err') => void; style?: React.CSSProperties
 }) {
   return (
     <button className={className} style={{ ...style, display: 'inline-flex', alignItems: 'center', gap: 5 }} title={title}
@@ -2233,7 +2233,7 @@ function OutLink({ url, label, className = 'btn sm ghost', title, notify, style 
 /** 智能打开工具：桌面端默认优先唤醒本机客户端；forceWeb 时强制打开官网（用于「官方下载」） */
 function DashboardView({ views, onAdd, onRemove, onRemoveMany, onEditQuota, notify, onRefresh, refreshing, isPhone }: {
   views: AccountView[]; onAdd: () => void; onRemove: (id: string) => void; onRemoveMany: (ids: string[]) => void; onEditQuota: (id: string) => void;
-  notify: (m: string) => void; onRefresh: () => void; refreshing: boolean; isPhone?: boolean
+  notify: (m: string, kind?: 'ok' | 'err') => void; onRefresh: () => void; refreshing: boolean; isPhone?: boolean
 }) {
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -2591,7 +2591,7 @@ function GroupManagerModal({ groups, counts, onClose, onCreate, onRename, onDele
 }
 
 function KeysView({ state, notify, onOpenVault, onRemoveKeys, onRequestBackup, onQuotaFetched, onUpdateAccount, onImportFile, onImportText, onExport, onUnlocked, initialPwd, bioLabel, onAudit, isPhone, onRefresh, refreshing: globalRefreshing, onSmartPaste, onAddAccount, stepUpRequired, usagePwd, onKeyGroupsChange }: {
-  state: AppState; notify: (m: string) => void; onOpenVault: () => void; isPhone?: boolean;
+  state: AppState; notify: (m: string, kind?: 'ok' | 'err') => void; onOpenVault: () => void; isPhone?: boolean;
   /** v0.1.527：分组清单变更（自建/改名/删除）写回 AppSettings.keyGroups */
   onKeyGroupsChange?: (groups: string[]) => void;
   /** v0.1.486：钥匙串自动解锁态下，删除 Key 数据必须先当场再验一次（step-up） */
@@ -2695,11 +2695,15 @@ function KeysView({ state, notify, onOpenVault, onRemoveKeys, onRequestBackup, o
   // 筛选条件变化时重置页码
   useEffect(() => { setPage(1) }, [category, platform])
 
-  const unlockWith = async (pwd: string) => {
+  const unlockWith = async (pwd: string, viaBio = false): Promise<boolean> => {
     setBusy(true)
     try {
       const ok = await verifyVault(pwd)
-      if (!ok) { notify('主密码错误'); return }
+      if (!ok) {
+        // 633：指纹取回的是旧凭据时不误报「主密码错误」，明示失效并回落密码输入
+        notify(viaBio ? t('指纹保存的凭据已失效，请输入主密码解锁') : t('主密码错误'), 'err')
+        return false
+      }
       const decrypted: Record<string, string> = {}
       for (const a of keyAccounts) {
         try { decrypted[a.id] = await decryptSecret(a.encryptedKey!, pwd) } catch { /* skip */ }
@@ -2723,9 +2727,10 @@ function KeysView({ state, notify, onOpenVault, onRemoveKeys, onRequestBackup, o
         } else {
           const acc = keyAccounts.find(a => a.id === pv.id)
           if (acc && decrypted[pv.id]) { onAudit('查看Key', acc.label); setRevealKeyTarget({ id: acc.id, label: acc.label, plain: decrypted[pv.id] }) }
-          else if (acc) notify('该 Key 解密失败，无法查看')
+          else if (acc) notify('该 Key 解密失败，无法查看', 'err')
         }
       }
+      return true
     } finally { setBusy(false) }
   }
 
@@ -3348,9 +3353,8 @@ function KeysView({ state, notify, onOpenVault, onRemoveKeys, onRequestBackup, o
         onPassword={(pwd) => void unlockWith(pwd)}
         onBiometric={async () => {
           const pwd = await resolveBiometricVaultPassword(t('验证身份以解锁保险箱'))
-          if (!pwd) { notify(t('未通过{bio}验证，或未配置解锁凭据（请在设置中开启）', { bio: bioLabel ?? t('生物') })); return false }
-          await unlockWith(pwd)
-          return true
+          if (!pwd) { notify(t('未通过{bio}验证，请输入主密码解锁', { bio: bioLabel ?? t('生物') }), 'err'); return false }
+          return unlockWith(pwd, true)
         }}
         busy={busy} pwd={unlockPwd} setPwd={setUnlockPwd}
       />}
@@ -3374,7 +3378,7 @@ function DeleteBackupModal({ state, accountIds, unlockedPwd, title, confirmLabel
   title: string
   confirmLabel: string
   backupOnly?: boolean
-  notify: (m: string) => void
+  notify: (m: string, kind?: 'ok' | 'err') => void
   onClose: () => void
   onDone: () => void
 }) {
@@ -3406,7 +3410,7 @@ function DeleteBackupModal({ state, accountIds, unlockedPwd, title, confirmLabel
       if (effectiveFormat === 'plain') {
         const p = unlockedPwd || pwd
         if (!p) { notify('请先输入主密码'); return }
-        if (!(await verifyVault(p))) { notify('主密码错误'); return }
+        if (!(await verifyVault(p))) { notify('主密码错误', 'err'); return }
       }
       const b = await buildKeyBackup(state, accountIds, effectiveFormat, unlockedPwd || pwd)
       const r = mode === 'local'
@@ -3575,10 +3579,21 @@ function UnlockModal({ method, bioAvailable, bioLabel, onClose, onPassword, onBi
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
               }}><Fingerprint size={36} /></div>
               <div style={{ fontSize: 14, fontWeight: 500, marginBottom: 6 }}>{t('使用{bio}解锁', { bio: t(bioLabel) })}</div>
-              <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 22 }}>{bioPrompting ? t('请在系统弹窗中完成{bio}验证', { bio: t(bioLabel) }) : t('验证{bio}后显示全部 API Key 明文', { bio: bioLabel === '人脸' ? 'Face ID' : bioLabel === '指纹' ? 'Touch ID' : t(bioLabel) })}</div>
-              {bioFailed && <button className="btn primary" style={{ width: '100%' }} onClick={() => void runBio()} disabled={busy || bioPrompting}>
-                <Fingerprint size={16} /> {t('重新验证{bio}', { bio: t(bioLabel) })}
-              </button>}
+              <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 22 }}>{bioPrompting ? t('请在系统弹窗中完成{bio}验证', { bio: t(bioLabel) }) : t('验证{bio}后显示全部 API Key 明文', { bio: t(bioLabel) })}</div>
+              {bioFailed && (<>
+                <button className="btn primary" style={{ width: '100%', marginBottom: 14 }} onClick={() => void runBio()} disabled={busy || bioPrompting}>
+                  <Fingerprint size={16} /> {t('重新验证{bio}', { bio: t(bioLabel) })}
+                </button>
+                <div className="field" style={{ textAlign: 'left' }}>
+                  <label>{t('或输入主密码解锁')}</label>
+                  <input className="input" type="password" autoFocus placeholder={t('输入主密码')} value={pwd}
+                    onChange={e => setPwd(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter' && pwd) onPassword(pwd) }} />
+                </div>
+                <button className="btn" style={{ width: '100%' }} onClick={() => onPassword(pwd)} disabled={busy || !pwd}>
+                  <Unlock size={15} /> {t('用主密码解锁')}
+                </button>
+              </>)}
             </div>
           ) : (
             <>
@@ -3607,7 +3622,7 @@ function KeyEditModal({ account, provider, currentKey, onClose, onSave, notify, 
   account: AppState['accounts'][number]; provider: ProviderDefinition; currentKey?: string;
   onClose: () => void;
   onSave: (patch: Partial<AppState['accounts'][number]>, newKey?: string) => void;
-  notify: (m: string) => void
+  notify: (m: string, kind?: 'ok' | 'err') => void
   groupSuggestions: string[]
 }) {
   const [label, setLabel] = useState(account.label)
@@ -3802,7 +3817,7 @@ function KeyEditModal({ account, provider, currentKey, onClose, onSave, notify, 
 }
 
 function UsageView({ state, notify, onBudget, onAddUsage, onImport, onPriceChange, onDeleteUsage, onProviderBudget, onAccountBudget, onOpenReport, priceAlerts, priceCheckedAt, checkingPrices, onCheckPrices, onAckPriceAlerts, onRefresh, refreshing }: {
-  state: AppState; notify: (m: string) => void; onBudget: (v: number) => void;
+  state: AppState; notify: (m: string, kind?: 'ok' | 'err') => void; onBudget: (v: number) => void;
   onAddUsage: () => void;
   onDeleteUsage: (ids: string[]) => void;
   onImport: (events: UsageEventInput[]) => void
@@ -4170,7 +4185,7 @@ function LocalAccountFormModal({ provider, sessionPwd, onClose, onSave, notify, 
   provider: ProviderDefinition; sessionPwd: string;
   onClose: () => void;
   onSave: (account: AppState['accounts'][number], pwd: string) => void;
-  notify: (m: string) => void;
+  notify: (m: string, kind?: 'ok' | 'err') => void;
   /** 一键启动入口：优先走服务控制器（同步开关状态），缺省直接拉进程 */
   onStartService?: (key: LocalServiceKey) => Promise<{ ok: boolean; message: string }>;
   /** 服务开关控制器：开关关闭时弹窗不探测服务（开关即权威），需先打开开关 */
@@ -4281,7 +4296,7 @@ function LocalAccountFormModal({ provider, sessionPwd, onClose, onSave, notify, 
     if (!pwd) { notify('请在下方输入主密码以加密保存'); setPwdFocus(); return }
     setBusy(true)
     try {
-      if (!(await verifyVault(pwd))) { notify('主密码错误'); return }
+      if (!(await verifyVault(pwd))) { notify('主密码错误', 'err'); return }
       // Key 值 = 模型路径地址；apiUrl = 探测到的本机网关（不可改）
       const enc = await encryptSecret(path.trim(), pwd)
       const now = new Date().toISOString()
@@ -4812,7 +4827,7 @@ function VaultModal({ initialized, currentPwd, onClose, onInit, notify }: {
   }
   const reveal = async () => {
     const ok = await verifyVault(viewPwd)
-    if (!ok) { notify('主密码错误'); return }
+    if (!ok) { notify('主密码错误', 'err'); return }
     setRevealed(viewPwd); setViewPwd('')
   }
 
@@ -5439,7 +5454,7 @@ function SettingsView({ state, onChange, notify, onOpenVault, onClear, onChangeP
   navSignal?: (SettingsNavTarget & { n: number }) | null
   state: AppState
   onChange: (patch: Partial<AppState['settings']>) => void
-  notify: (m: string) => void
+  notify: (m: string, kind?: 'ok' | 'err') => void
   auditEntries: AppState['audit']
   onClearAudit: () => void
   onImportBackup: (state: AppState) => void

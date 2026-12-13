@@ -816,7 +816,11 @@ tbody tr:hover { background: var(--panel-2); }
 /*632 手机分类七项两行等宽(4+3)*/
 .ai-model-sheet .ai-model-pop-cats.phone-cats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;overflow:visible}
 .ai-model-sheet .phone-cats .ai-pop-cat{height:36px;min-width:0;padding:0 4px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
-.ai-model-sheet .ai-model-pop-searchrow { padding-bottom: 4px; }
+.ai-model-sheet .ai-model-pop-searchrow { padding-bottom: 4px; justify-content: space-between; }
+/*633 手机:搜索图标左/思考下拉右,同高左右对称*/
+.ai-model-sheet .ai-model-pop-searchrow .ai-search-btn{width:36px;height:36px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.ai-model-sheet .ai-model-pop-searchrow .ai-reasoning-btn{height:36px;min-width:96px;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.ai-model-sheet .ai-model-pop-searchrow .ai-search-expanded{flex:1;min-width:0;height:36px;display:inline-flex;align-items:center}
 .ai-model-sheet-body { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
 .ai-model-sheet-sec { font-size: 11px; font-weight: 700; color: var(--text-3); letter-spacing: .04em; padding: 10px 2px 6px; }
 .ai-model-sheet-plats { display: flex; flex-direction: column; gap: 4px; }
@@ -4381,3 +4385,24 @@ html.pop-dragging .ai-model-pop {
 .sk-audit p{margin:0;font-size:13px;line-height:1.6;word-break:break-all}
 .sk-audit-btns{display:flex;gap:8px}
 @media (max-width:760px){.sk-products{grid-template-columns:repeat(2,1fr)}.sk-company{flex-basis:calc(33.3% - 8px)}}
+
+/*633 手机闪电测活*/
+.ai-plat-probe-btn{width:36px;height:36px;border-radius:999px;border:1px solid var(--border);background:var(--panel);color:#d97706;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.ai-plat-probe-btn.ok{color:#16a34a;border-color:#16a34a}
+.ai-plat-probe-btn.bad{color:#dc2626;border-color:#dc2626}
+.ai-plat-probe-result{font-size:12px;padding:2px 2px 8px;color:var(--text-3);word-break:break-word}
+.ai-plat-probe-result.ok{color:#16a34a}
+.ai-plat-probe-result.bad{color:#dc2626}
+
+/*633 手机平台小胶囊横向排布*/
+.ai-model-sheet-plats{display:flex;flex-wrap:wrap;gap:8px}
+.ai-model-sheet-plats>div{display:contents}
+.ai-plat-chip{height:34px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:var(--panel);color:var(--text);font:inherit;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.ai-plat-chip.active{background:var(--primary-soft);color:var(--primary);border-color:var(--primary);font-weight:600}
+.ai-plat-ms{font-size:11px;color:var(--text-3)}
+/*633 手机模型列表小卡片网格*/
+.ai-model-sheet-models .ai-model-fn-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ai-model-sheet-models .ai-model-group-head{grid-column:1/-1}
+.ai-model-sheet-models .ai-model-option{border:1px solid var(--border);border-radius:12px;padding:10px;min-height:62px;box-sizing:border-box;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;text-align:left;background:var(--panel)}
+.ai-model-sheet-models .ai-model-option.active{border-color:var(--primary)}
+.ai-model-sheet-models .ai-model-option>*{max-width:100%}
