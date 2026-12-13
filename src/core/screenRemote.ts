@@ -5,6 +5,7 @@
 // MediaCodec 硬解 H.264 → SurfaceView 渲染，触摸/键盘经同一连接加密回传。
 // 网页壳不参与逐帧数据（扛不住低延迟解码），只管 UI 与状态。
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
+import type { ScreenDiagEvent } from './screenDiag'
 import {
   b64Encode, loadRemoteHost, SCREEN_RELAY_REJECT_MESSAGE, unsealSharedKeyRaw,
   type RemoteHostRecord,
@@ -47,6 +48,7 @@ export interface ScreenRemotePlugin {
   addListener(eventName: 'screenZoom', listenerFunc: (e: ScreenZoomEvent) => void): Promise<PluginListenerHandle>
   addListener(eventName: 'screenChrome', listenerFunc: (e: ScreenChromeEvent) => void): Promise<PluginListenerHandle>
   addListener(eventName: 'screenMessage', listenerFunc: (e: { json: string }) => void): Promise<PluginListenerHandle>
+  addListener(eventName: 'screenDiag', listenerFunc: (e: ScreenDiagEvent) => void): Promise<PluginListenerHandle>
 }
 
 export const ScreenRemoteNative = registerPlugin<ScreenRemotePlugin>('ScreenRemote')

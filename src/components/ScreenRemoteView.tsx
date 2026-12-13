@@ -31,6 +31,7 @@ import {
   type ScreenFsMode,
 } from '../core/screenZoom'
 import { useOverlayRegistration } from '../core/navBack'
+import { diagLabel, type ScreenDiagEvent } from '../core/screenDiag'
 
 type Phase = 'idle' | 'connecting' | 'live' | 'error' | 'refused'
 
@@ -45,6 +46,7 @@ export function ScreenRemoteView({ probe, autoOpen = false, embedded = false }: 
   const [kbOpen, setKbOpen] = useState(false)
   const [kbText, setKbText] = useState('')
   const [stats, setStats] = useState<ScreenStatsEvent | null>(null)
+  const [diag, setDiag] = useState<ScreenDiagEvent | null>(null)
   const [dims, setDims] = useState<{ w: number; h: number }>({ w: 1920, h: 1080 })
   const [fsMode, setFsMode] = useState<ScreenFsMode>('off')
   const [zoomScale, setZoomScale] = useState(1)
@@ -135,6 +137,7 @@ export function ScreenRemoteView({ probe, autoOpen = false, embedded = false }: 
           }
         }))
         handles.push(await ScreenRemoteNative.addListener('screenStats', e => { if (!dead) setStats(e) }))
+        handles.push(await ScreenRemoteNative.addListener('screenDiag', e => { if (!dead) setDiag(e) }))
         handles.push(await ScreenRemoteNative.addListener('screenZoom', e => { if (!dead) setZoomScale(e.scale) }))
         handles.push(await ScreenRemoteNative.addListener('screenChrome', e => {
           if (dead) return
@@ -443,6 +446,7 @@ export function ScreenRemoteView({ probe, autoOpen = false, embedded = false }: 
         </div>
       )}
 
+      {active && <div className="aw-note" style={{ marginTop: 6 }} data-testid="screen-diag">{diagLabel(diag)}</div>}
       {modeRow}
       {kbPanel}
 

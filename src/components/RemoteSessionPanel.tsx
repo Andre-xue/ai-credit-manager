@@ -7,6 +7,7 @@ import { readSessionPrefs, saveSessionPrefs, type RemoteSessionPrefs } from '../
 import { isDesktopApp, isNativeApp } from '../core/openExternal'
 import { ScreenRemoteNative } from '../core/screenRemote'
 import { loadAutoFullscreenPref, saveAutoFullscreenPref } from '../core/screenZoom'
+import { diagLabel, isReallyConnected, type ScreenDiagEvent } from '../core/screenDiag'
 import {
   bytesToB64, clipboardPull, clipboardPush, fileChunk, qualityControl,
   FILE_CHUNK_BYTES, FILE_MAX_BYTES, QUALITY_STEPS,
@@ -37,6 +38,7 @@ export function RemoteSessionPanel({ address, notify, onDisconnect, viewOnly, on
   const [clipText, setClipText] = useState('')
   const [stats, setStats] = useState<{ fps: number; rttMs: number; bitrateKbps?: number; width?: number; height?: number } | null>(null)
   const [autoRotate, setAutoRotate] = useState(() => loadAutoFullscreenPref())
+  const [diag, setDiag] = useState<ScreenDiagEvent | null>(null)
   const [mouseMode, setMouseMode] = useState<'touch' | 'mouse'>('touch')
   const fileRef = useRef<HTMLInputElement>(null)
   const native = isNativeApp()
@@ -61,6 +63,8 @@ export function RemoteSessionPanel({ address, notify, onDisconnect, viewOnly, on
     let dead = false
     const handles: Array<{ remove: () => Promise<void> }> = []
     if (native) {
+      void ScreenRemoteNative.addListener('screenDiag', e => { if (!dead) setDiag(e) })
+        .then(h => handles.push(h)).catch(() => {})
       void ScreenRemoteNative.addListener('screenStats', e => { if (!dead) setStats(e) })
         .then(h => handles.push(h)).catch(() => {})
       void ScreenRemoteNative.addListener('screenMessage', e => {
@@ -141,8 +145,8 @@ export function RemoteSessionPanel({ address, notify, onDisconnect, viewOnly, on
           boxShadow: '0 12px 36px rgba(0,0,0,.4)',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-            <span style={{ width: 8, height: 8, borderRadius: 4, background: '#16a34a', display: 'inline-block' }} />
-            <b style={{ fontSize: 13.5 }}>已连接</b>
+            <span style={{ width: 8, height: 8, borderRadius: 4, background: (!native || isReallyConnected(diag)) ? '#16a34a' : '#d97706', display: 'inline-block' }} />
+            <b style={{ fontSize: 13.5 }}>{!native || isReallyConnected(diag) ? '已连接' : '等待首帧…'}</b>
             <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{address}</span>
             <button className="btn sm" style={{ marginLeft: 'auto', background: '#dc2626', color: '#fff', border: 'none' }}
               onClick={() => setConfirm(true)}>
@@ -150,6 +154,7 @@ export function RemoteSessionPanel({ address, notify, onDisconnect, viewOnly, on
             </button>
           </div>
 
+          {native && <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginBottom: 10 }}>{diagLabel(diag)}</div>}
           {confirm && (
             <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 12, marginBottom: 12, fontSize: 13 }}>
               确认断开与 {address} 的连接？

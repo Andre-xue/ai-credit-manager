@@ -36,9 +36,17 @@ class ScreenSession(
     private val onState: (String, String?) -> Unit,
     private val onStats: (Stats) -> Unit,
     private val onMessage: (String) -> Unit = {},
+    private val onDiag: (Diag) -> Unit = {},
 ) {
     @Volatile var controlAllowed: Boolean = controlAllowedInit
     data class Stats(val fps: Int, val bitrateKbps: Int, val width: Int, val height: Int, val rttMs: Int)
+    /** 620 诊断：逐段计数，界面明示卡在哪一段（连接/帧到达/解码/首帧） */
+    data class Diag(
+        val stage: String, val framesReceived: Long, val keyframes: Long,
+        val framesDecoded: Long, val firstFrameAtMs: Long,
+        val surfaceAttached: Boolean, val codecConfigured: Boolean,
+        val decodeError: String?,
+    )
 
     @Volatile var mode: String = "touch"
     @Volatile private var running = false
@@ -69,6 +77,20 @@ class ScreenSession(
     private var downAtMs = 0L
     private var touchDownSent = false
     private var lastMoveSentMs = 0L
+
+    @Volatile private var diagStage = "connecting"
+    @Volatile private var framesReceivedTotal = 0L
+    @Volatile private var keyframesTotal = 0L
+    @Volatile private var framesDecodedTotal = 0L
+    @Volatile private var firstFrameAtMs = 0L
+    @Volatile private var lastDecodeError: String? = null
+
+    fun emitDiag() {
+        try {
+            onDiag(Diag(diagStage, framesReceivedTotal, keyframesTotal, framesDecodedTotal,
+                firstFrameAtMs, surface != null, codecConfigured, lastDecodeError))
+        } catch (_: Exception) {}
+    }
 
     // 统计窗口
     private var framesRendered = 0
@@ -116,6 +138,8 @@ class ScreenSession(
                 onState("error", msg)
                 return
             }
+            diagStage = "connected-waiting-frame"
+            emitDiag()
             Thread { pingLoop() }.apply { isDaemon = true; start() }
             val inp = DataInputStream(BufferedInputStream(rawIn, 256 * 1024))
             while (running) {
@@ -131,6 +155,9 @@ class ScreenSession(
                     'V'.code.toByte() -> {
                         if (plain.size > 9) {
                             val isKey = (plain[0].toInt() and 1) == 1
+                            framesReceivedTotal++
+                            if (isKey) keyframesTotal++
+                            if (diagStage == "connected-waiting-frame") diagStage = "frames-arriving"
                             onVideoFrame(plain.copyOfRange(9, plain.size), isKey)
                         }
                     }
@@ -199,6 +226,7 @@ class ScreenSession(
             obj.put("type", "ping")
             obj.put("t", System.currentTimeMillis())
             sendJson(obj)
+            emitDiag()
         }
     }
 
@@ -390,6 +418,17 @@ class ScreenSession(
         synchronized(codecLock) {
             if (!codecConfigured && sps != null && pps != null) configureDecoderLocked()
         }
+        // 画面层晚于帧流就绪时，之前的 IDR 已错过：主动要关键帧，
+        // 不等编码器 2 秒周期、也不拿 delta 帧喂未同步的解码器
+        requestKeyframe()
+        emitDiag()
+    }
+
+    private fun requestKeyframe() {
+        val obj = JSONObject()
+        obj.put("type", "control")
+        obj.put("action", "request-keyframe")
+        sendJson(obj)
     }
 
     fun detachSurface() {
@@ -422,7 +461,10 @@ class ScreenSession(
                 val hdr = i + scLen
                 if (hdr < au.size) {
                     nalType = au[hdr].toInt() and 0x1F
-                    nalStart = hdr + 1
+                    // 620 根因修复：SPS/PPS 必须含 NAL 头字节（0x67/0x68），
+                    // 旧代码从 hdr+1 摘取丢了头字节，csd-0/csd-1 错位，
+                    // MediaCodec 配置/解码静默失败 → 连接成功却永远无画面
+                    nalStart = hdr
                 } else {
                     nalStart = -1
                 }
@@ -487,15 +529,23 @@ class ScreenSession(
             while (outIdx >= 0) {
                 dec.releaseOutputBuffer(outIdx, true)
                 framesRendered++
+                framesDecodedTotal++
                 if (!liveNotified) {
                     liveNotified = true
+                    firstFrameAtMs = System.currentTimeMillis()
+                    diagStage = "live"
                     onState("live", null)
+                    emitDiag()
                 }
                 outIdx = dec.dequeueOutputBuffer(info, 0)
             }
-        } catch (_: Exception) {
-            // 解码器异常（格式变化等）：释放，等下个关键帧用新参数重配
+        } catch (e: Exception) {
+            // 解码器异常：原文记入诊断明示（不再静默吞），释放后要关键帧重配
+            lastDecodeError = "${e.javaClass.simpleName}: ${e.message ?: ""}".trim()
+            diagStage = "decode-error"
+            emitDiag()
             releaseDecoder()
+            requestKeyframe()
         }
     }
 
@@ -514,8 +564,12 @@ class ScreenSession(
             dec.start()
             decoder = dec
             codecConfigured = true
+            lastDecodeError = null
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            lastDecodeError = "configure ${e.javaClass.simpleName}: ${e.message ?: ""}".trim()
+            diagStage = "decode-error"
+            emitDiag()
             false
         }
     }

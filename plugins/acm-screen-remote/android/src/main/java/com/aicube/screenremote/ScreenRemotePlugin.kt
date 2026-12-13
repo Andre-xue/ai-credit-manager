@@ -175,6 +175,23 @@ class ScreenRemotePlugin : Plugin() {
                         notifyListeners("screenMessage", obj)
                     } catch (_: Exception) { /* 忽略 */ }
                 },
+                onDiag = { d ->
+                    try {
+                        val obj = JSObject()
+                        obj.put("stage", d.stage)
+                        obj.put("framesReceived", d.framesReceived)
+                        obj.put("keyframes", d.keyframes)
+                        obj.put("framesDecoded", d.framesDecoded)
+                        obj.put("firstFrame", d.firstFrameAtMs > 0)
+                        obj.put("surfaceAttached", d.surfaceAttached)
+                        obj.put("codecConfigured", d.codecConfigured)
+                        if (d.decodeError != null) obj.put("decodeError", d.decodeError)
+                        obj.put("viewWidth", baseW)
+                        obj.put("viewHeight", baseH)
+                        obj.put("viewVisible", container?.visibility == View.VISIBLE)
+                        notifyListeners("screenDiag", obj)
+                    } catch (_: Exception) { /* 忽略 */ }
+                },
                 onStats = { st ->
                     try {
                         val obj = JSObject()
@@ -236,6 +253,7 @@ class ScreenRemotePlugin : Plugin() {
                     fl.bringToFront()
                     applyZoom(notify = false)
                     updateChromeVisibility()
+                    try { session?.emitDiag() } catch (_: Exception) {}
                 } catch (e: Exception) {
                     notifyError("画面层打开失败：${e.message ?: "未知原因"}")
                 }
