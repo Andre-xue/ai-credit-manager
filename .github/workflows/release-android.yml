@@ -145,15 +145,29 @@ jobs:
           echo "path=$APK" >> $GITHUB_OUTPUT
           ls -lh "$APK"
           echo "=== APK 签名证书（应与固定密钥指纹一致）==="
-          keytool -printcert -jarfile "$APK" | grep -i "SHA256:" || true
+          # 硬断言：包名/证书指纹与历史可覆盖安装版本钉死一致，不一致直接中断发布，
+          # 避免再产出手机报“软件包不符”的包。指纹为公开证书指纹，非密钥。
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1)
+          "$APKSIGNER" verify --verbose --print-certs "$APK" | tee /tmp/apksigner.txt
+          grep -qi "7fe17a689c169431fb6462b98aefdc662fb37d8e2892c81aa211b7eb94c5aa77" /tmp/apksigner.txt || { echo "::error::APK 签名证书指纹与固定密钥不一致，终止发布"; exit 1; }
+          "$AAPT2" dump badging "$APK" | head -5 | tee /tmp/badging.txt
+          grep -q "package: name='com.example.aicredit'" /tmp/badging.txt || { echo "::error::APK 包名异常，终止发布"; exit 1; }
           sha256sum "$APK" | awk '{print $1"  app-release.apk"}' > "$GITHUB_WORKSPACE/SHA256SUMS-android.txt"
           cat "$GITHUB_WORKSPACE/SHA256SUMS-android.txt"
+          # 另出一份带版本号文件名的同包副本：手机浏览器对同名 app-release.apk
+          # 易命中残包/缓存导致“软件包不符”，版本名直链可绕开。
+          VERSIONED="AI.Cube_${GITHUB_REF_NAME#v}_android.apk"
+          cp "$APK" "$GITHUB_WORKSPACE/$VERSIONED"
+          echo "versioned=$VERSIONED" >> $GITHUB_OUTPUT
+          ls -lh "$GITHUB_WORKSPACE/$VERSIONED"
 
       - name: Upload APK to Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           files: |
             ${{ steps.apk.outputs.path }}
+            ${{ steps.apk.outputs.versioned }}
             SHA256SUMS-android.txt
           tag_name: ${{ github.ref_name }}
           fail_on_unmatched_files: false
