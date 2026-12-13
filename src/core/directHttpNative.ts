@@ -16,6 +16,8 @@ export interface AcmDirectHttpPlugin {
     ip: string
     connectTimeoutMs?: number
     readTimeoutMs?: number
+    bindWifi?: boolean
+    allowPrivate?: boolean
   }): Promise<{ status: number; data: string }>
 }
 
@@ -28,6 +30,8 @@ export interface DirectHttpRequestOpts {
   bodyText?: string
   ip: string
   timeoutMs: number
+  bindWifi?: boolean
+  allowPrivate?: boolean
 }
 
 /** 经指定 IP 直连发一次请求（TLS 校验仍按 URL 域名）；失败抛原生错误原文，由调用方按网络错误处理 */
@@ -41,6 +45,8 @@ export async function directHttpRequest(opts: DirectHttpRequestOpts): Promise<{ 
     ip: opts.ip,
     connectTimeoutMs: opts.timeoutMs,
     readTimeoutMs: opts.timeoutMs,
+    bindWifi: opts.bindWifi,
+    allowPrivate: opts.allowPrivate,
   })
   return { status: r.status, text: r.data }
 }

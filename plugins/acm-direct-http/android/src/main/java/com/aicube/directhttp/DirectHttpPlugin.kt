@@ -1,5 +1,9 @@
 package com.aicube.directhttp
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -41,9 +45,13 @@ class DirectHttpPlugin : Plugin() {
         } catch (e: Exception) {
             call.reject("直连 IP 格式不对：$ipText"); return
         }
-        if (target.isLoopbackAddress || target.isLinkLocalAddress || target.isSiteLocalAddress || target.isMulticastAddress) {
+        val allowPrivate = call.getBoolean("allowPrivate") ?: false
+        if (!allowPrivate && (target.isLoopbackAddress || target.isLinkLocalAddress || target.isSiteLocalAddress || target.isMulticastAddress)) {
             call.reject("直连 IP 不是公网地址，已拒绝"); return
         }
+        // 636：手机开 VPN(FlClash TUN)时局域网地址被吞进隧道连不上 Mac；
+        // bindWifi 时把 socket 绑到 Wi-Fi 网络，绕开 VPN 走真局域网。
+        val bindWifi = call.getBoolean("bindWifi") ?: false
         val method = (call.getString("method") ?: "GET").uppercase()
         val data = call.getString("data")
         val connectMs = (call.getInt("connectTimeoutMs") ?: 15000).toLong().coerceIn(1000L, 120000L)
@@ -64,8 +72,14 @@ class DirectHttpPlugin : Plugin() {
                 val pinnedDns = object : Dns {
                     override fun lookup(hostname: String): List<InetAddress> = listOf(target)
                 }
-                val client = OkHttpClient.Builder()
+                val builder0 = OkHttpClient.Builder()
                     .dns(pinnedDns)
+                if (bindWifi) {
+                    val wifi = findWifiNetwork()
+                        ?: throw Exception("没找到 Wi-Fi 网络（手机未连 Wi-Fi 时局域网直连不可用）")
+                    builder0.socketFactory(wifi.socketFactory)
+                }
+                val client = builder0
                     .connectTimeout(connectMs, TimeUnit.MILLISECONDS)
                     .readTimeout(readMs, TimeUnit.MILLISECONDS)
                     .writeTimeout(readMs, TimeUnit.MILLISECONDS)
@@ -91,5 +105,17 @@ class DirectHttpPlugin : Plugin() {
                 call.reject(e.message ?: "直连请求失败")
             }
         }
+    }
+
+    /** 找 Wi-Fi 网络（排除 VPN 隧道网络本身）：绑它发包不进 TUN */
+    private fun findWifiNetwork(): Network? {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.allNetworks.firstOrNull { n ->
+                val caps = cm.getNetworkCapabilities(n)
+                caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            }
+        } catch (_: Exception) { null }
     }
 }

@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -172,7 +175,7 @@ class ScreenRemotePlugin : Plugin() {
             val s = ScreenSession(
                 addr = addr, port = port, deviceId = deviceId, token = token,
                 key = key, controlAllowedInit = control,
-                streamWidth = width, streamHeight = height,
+                streamWidth = width, streamHeight = height, wifiNetwork = findWifiNetwork(),
                 onState = { state, message ->
                     try {
                         val obj = JSObject()
@@ -860,5 +863,17 @@ class ScreenRemotePlugin : Plugin() {
         try { session?.stop() } catch (_: Exception) { /* 忽略 */ }
         session = null
         super.handleOnDestroy()
+    }
+
+    /** 636：找 Wi-Fi 网络供帧通道绑 socket 绕 VPN */
+    private fun findWifiNetwork(): Network? {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.allNetworks.firstOrNull { n ->
+                val caps = cm.getNetworkCapabilities(n)
+                caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            }
+        } catch (_: Exception) { null }
     }
 }

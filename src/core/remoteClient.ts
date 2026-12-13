@@ -22,7 +22,31 @@ interface HttpResult { status: number; text: string }
  * 钉 IP、TLS 仍验域名）。局域网/Tailscale 地址是 IP 字面量、http，本来就
  * 直连，不在兜底范围；拿到任何 HTTP 响应也不兜底。
  */
+/** RFC1918 局域网地址（绑 Wi-Fi 绕 VPN 的范围；Tailscale 100.64/10 不在此列） */
+export function isPrivateLanHost(host: string): boolean {
+  const m = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/)
+  if (!m) return false
+  const a = Number(m[1]); const b = Number(m[2])
+  return a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31)
+}
+
 async function httpRequest(url: string, method: 'GET' | 'POST', body?: unknown, timeoutMs = 8000): Promise<HttpResult> {
+  // 636：手机开 VPN(FlClash TUN)时 CapacitorHttp 的局域网请求被吞进隧道，
+  // Mac 在线也探测不到直连通道。局域网地址改走原生插件绑 Wi-Fi 网络发包
+  // 绕开 VPN；绑 Wi-Fi 失败再回落普通路径（没连 Wi-Fi 时不至于更差）。
+  if (isNativeApp()) {
+    const host = url.match(/^https?:\/\/([^/:]+)/)?.[1] ?? ''
+    if (isPrivateLanHost(host)) {
+      try {
+        return await directHttpRequest({
+          url, method,
+          headers: body ? { 'Content-Type': 'application/json' } : undefined,
+          bodyText: body ? JSON.stringify(body) : undefined,
+          ip: host, timeoutMs, bindWifi: true, allowPrivate: true,
+        })
+      } catch { /* 回落普通路径 */ }
+    }
+  }
   const eligible = isNativeApp() && directFallbackEligible(url, { desktop: false, native: true })
   return withDirectFallback({
     url,
@@ -171,9 +195,12 @@ export async function probeRemoteHost(host: RemoteHostRecord): Promise<RemotePro
     }
     return host.macAddr ?? null
   }
-  const lan = await pingRemoteDetailed(host.lanAddr, host.port)
+  // 636：局域网/Tailscale 并行探测，不再串行等满两个超时（卡探测直连通道）
+  const [lan, ts] = await Promise.all([
+    pingRemoteDetailed(host.lanAddr, host.port),
+    pingRemoteDetailed(host.tailscaleAddr, host.port),
+  ])
   if (lan.ok) return { state: 'online', channel: 'lan', latencyMs: lan.latencyMs, macAddr: captureMac(lan.macAddr) }
-  const ts = await pingRemoteDetailed(host.tailscaleAddr, host.port)
   if (ts.ok) return { state: 'online', channel: 'tailscale', latencyMs: ts.latencyMs, macAddr: captureMac(ts.macAddr) }
   try {
     const t0 = Date.now()

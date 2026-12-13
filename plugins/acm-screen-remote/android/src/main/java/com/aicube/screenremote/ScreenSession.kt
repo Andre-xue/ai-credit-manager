@@ -37,6 +37,7 @@ class ScreenSession(
     private val onStats: (Stats) -> Unit,
     private val onMessage: (String) -> Unit = {},
     private val onDiag: (Diag) -> Unit = {},
+    private val wifiNetwork: android.net.Network? = null,
 ) {
     @Volatile var controlAllowed: Boolean = controlAllowedInit
     data class Stats(val fps: Int, val bitrateKbps: Int, val width: Int, val height: Int, val rttMs: Int)
@@ -119,6 +120,10 @@ class ScreenSession(
     private fun runConnection() {
         try {
             val s = Socket()
+            // 636：局域网地址绑 Wi-Fi 网络发包，绕开手机 VPN TUN 隧道
+            if (wifiNetwork != null && isPrivateLanAddr(addr)) {
+                try { wifiNetwork.bindSocket(s) } catch (_: Exception) { /* 绑失败走默认路由，连接结果说话 */ }
+            }
             s.tcpNoDelay = true
             s.connect(InetSocketAddress(addr, port), 6000)
             socket = s
@@ -220,6 +225,13 @@ class ScreenSession(
             val json = JSONObject(String(buf, 0, got, Charsets.UTF_8))
             json.optJSONObject("error")?.optString("message")?.takeIf { it.isNotEmpty() }
         } catch (_: Exception) { null }
+    }
+
+    private fun isPrivateLanAddr(a: String): Boolean {
+        val parts = a.split(".").mapNotNull { it.toIntOrNull() }
+        if (parts.size != 4) return false
+        return parts[0] == 10 || (parts[0] == 192 && parts[1] == 168) ||
+            (parts[0] == 172 && parts[1] in 16..31)
     }
 
     private fun friendlyError(e: Exception): String = when (e) {

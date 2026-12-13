@@ -170,3 +170,18 @@ describe('directBaseUrl（配对 URL 只含一个端口段）', () => {
     expect(directBaseUrl('fd00::1', 18923)).toBe('http://[fd00::1]:18923')
   })
 })
+
+import { isPrivateLanHost } from './remoteClient'
+describe('isPrivateLanHost 636 绑WiFi绕VPN范围', () => {
+  it('RFC1918 命中', () => {
+    expect(isPrivateLanHost('192.168.1.5')).toBe(true)
+    expect(isPrivateLanHost('10.0.0.2')).toBe(true)
+    expect(isPrivateLanHost('172.20.1.1')).toBe(true)
+  })
+  it('Tailscale/公网/域名不命中', () => {
+    expect(isPrivateLanHost('100.64.1.1')).toBe(false)
+    expect(isPrivateLanHost('8.8.8.8')).toBe(false)
+    expect(isPrivateLanHost('cube.xandr.asia')).toBe(false)
+    expect(isPrivateLanHost('172.32.1.1')).toBe(false)
+  })
+})
