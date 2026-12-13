@@ -51,7 +51,7 @@ import { runDelivery, deliveryPresentation, deliveryChipLabel, createBridgeDeliv
 import { WORKSHOP_SKILLS, buildSkillTaskText, type WorkshopSkill } from '../core/workshopSkills'
 import { buildUsageView, buildModelChoices, usageBarItems } from '../core/agentUsageView'
 import { entryQuotaView, agentQuotaView, quotaHint, loadQuotaCache } from '../core/agentQuota'
-import { DEVECO_FALLBACK_MODELS, DEVECO_VARIANTS, parseDevecoModels, resolveDevecoModel } from '../core/deveco'
+import { DEVECO_FALLBACK_MODELS, DEVECO_VARIANTS, parseDevecoModels, resolveDevecoModel, devecoCaptureNote } from '../core/deveco'
 import {
   claimSessionPrune, getAgentWorkbenchCache, getDetectInFlight, isAgentDetectFresh, mergeDetectResults,
   setAgentWorkbenchCache, setDetectInFlight, shouldRefreshDetectBeforeDispatch, type AgentWorkbenchCache,
@@ -197,14 +197,22 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
   const [accountStatus, setAccountStatus] = useState<Record<string, AgentAccountStatus>>(initialCache.accountStatus)
   const [detectPending, setDetectPending] = useState(() => desktop && !isAgentDetectFresh(initialCache.fullDetectAt, Date.now()))
   // v0.1.626：DevEco 模型清单动态拉取（deveco models），拉不到回落内置两模型并标注
-  const [devecoModels, setDevecoModels] = useState<{ models: string[]; fromFallback: boolean }>({ models: [...DEVECO_FALLBACK_MODELS], fromFallback: true })
+  const [devecoModels, setDevecoModels] = useState<{ models: string[]; fromFallback: boolean; note: string }>({ models: [...DEVECO_FALLBACK_MODELS], fromFallback: true, note: '' })
   const devecoCliPath = detectMap.deveco?.cliPath ?? ''
   useEffect(() => {
     if (!desktop || !devecoCliPath) return
     let alive = true
     void agentRunCapture('deveco', ['models'], '', 20000)
-      .then(r => { if (alive) setDevecoModels(parseDevecoModels(r.lines.join('\n'))) })
-      .catch(() => { if (alive) setDevecoModels({ models: [...DEVECO_FALLBACK_MODELS], fromFallback: true }) })
+      .then(r => {
+        if (!alive) return
+        const parsed = parseDevecoModels(r.lines.join('\n'))
+        const note = devecoCaptureNote('deveco models', r)
+          || (parsed.fromFallback ? 'deveco models 输出里没解析到模型行' : '')
+        setDevecoModels({ ...parsed, note })
+      })
+      .catch((e: unknown) => {
+        if (alive) setDevecoModels({ models: [...DEVECO_FALLBACK_MODELS], fromFallback: true, note: devecoCaptureNote('deveco models', null, e instanceof Error ? e.message : String(e)) })
+      })
     return () => { alive = false }
   }, [desktop, devecoCliPath])
   // v0.1.519（①）：派活卡草稿快照（挂载时读一次；恢复口径见 resolveDispatchDraft）
@@ -2751,7 +2759,7 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
                 >
                   {DEVECO_VARIANTS.map(v => <option key={v || 'default'} value={v}>{v || '默认'}</option>)}
                 </select>
-                {devecoModels.fromFallback && <span className="aw-note">模型清单未拉到，显示内置清单</span>}
+                {devecoModels.fromFallback && <span className="aw-note">模型清单未拉到，显示内置清单{devecoModels.note ? `（${devecoModels.note}）` : ''}</span>}
               </div>
             )}
             {appliedTemplate && templatePlaceholders.length > 0 && (

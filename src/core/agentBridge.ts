@@ -233,9 +233,11 @@ export async function agentRunPoll(runId: string, cursor: number): Promise<Agent
 
 /** 一次性命令捕获（v0.1.626 DevEco models/stats 用）：起进程轮询到退出或超时，
  *  超时停进程并如实抛错；返回合并输出行与退出码。 */
+export interface AgentCaptureResult { lines: string[]; exitCode: number | null; timedOut: boolean }
+
 export async function agentRunCapture(
   command: string, args: string[], cwd = '', timeoutMs = 20000,
-): Promise<{ lines: string[]; exitCode: number | null }> {
+): Promise<AgentCaptureResult> {
   const runId = `capture-${command}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   await agentRunStart(runId, command, args, cwd, [])
   const deadline = Date.now() + timeoutMs
@@ -245,10 +247,13 @@ export async function agentRunCapture(
     const poll = await agentRunPoll(runId, cursor)
     cursor = poll.next
     lines.push(...poll.lines)
-    if (!poll.running) return { lines, exitCode: poll.exitCode }
+    if (!poll.running) return { lines, exitCode: poll.exitCode, timedOut: false }
     if (Date.now() > deadline) {
       await agentRunStop(runId)
-      throw new Error(`${command} ${args[0] ?? ''} 超时（${Math.round(timeoutMs / 1000)} 秒无结果）`)
+      // v0.1.629：超时也落定返回（带已收原文），调用方明示状态，不再抛错吞输出
+      const tail = await agentRunPoll(runId, cursor).catch(() => null)
+      if (tail) lines.push(...tail.lines)
+      return { lines, exitCode: null, timedOut: true }
     }
     await new Promise(r => setTimeout(r, 250))
   }

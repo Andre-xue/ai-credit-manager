@@ -19,12 +19,17 @@ export function parseDevecoModels(output: string): { models: string[]; fromFallb
   const models: string[] = []
   for (const raw of String(output ?? '').split('\n')) {
     // eslint-disable-next-line no-control-regex
-    const line = raw.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '').trim().replace(/^[-*•]\s*/, '')
-    if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(line)) continue
-    if (!models.includes(line)) models.push(line)
+    const line = raw.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '')
+    // v0.1.629：宽容带后缀/前缀的形状（如「deveco/GLM-5.3  Free」），逐词抽 provider/model
+    for (const m of line.matchAll(/(?:^|[\s│|•*-])([A-Za-z0-9._-]+\/[A-Za-z0-9._:-]+)(?=$|[\s│|,)\]])/g)) {
+      if (!models.includes(m[1])) models.push(m[1])
+    }
   }
-  if (!models.length) return { models: [...DEVECO_FALLBACK_MODELS], fromFallback: true }
-  return { models, fromFallback: false }
+  // 只认 deveco 内置通道：输出混有其他 provider 时不把别人的模型冒充免费模型
+  const own = models.filter(m => m.startsWith('deveco/'))
+  const picked = own.length ? own : models
+  if (!picked.length) return { models: [...DEVECO_FALLBACK_MODELS], fromFallback: true }
+  return { models: picked, fromFallback: false }
 }
 
 /** 选中模型归一化：不在清单里（旧存档/模型下线）回落默认，不静默派不存在的模型 */
@@ -77,4 +82,44 @@ export function parseDevecoStats(output: string): string | null {
   const joined = lines.join('\n')
   if (/error|not logged in|unauthorized|command not found/i.test(joined) && !/token|session|message|cost/i.test(joined)) return null
   return lines.slice(0, 24).join('\n')
+}
+
+export type DevecoLoginState = 'loading' | 'logged-in' | 'not-logged-in' | 'unknown' | 'no-cli'
+
+/**
+ * 解析 `deveco auth list`（OpenCode 凭据清单）判登录态。
+ * 只认明示信号：清单里出现 deveco/huawei 凭据=已登录；0 条/未登录明示=未登录；
+ * 其余一律 unknown 并把原文带出，绝不无限「检测中」也不冒充已登录。
+ */
+export function parseDevecoAuthList(output: string): { state: Exclude<DevecoLoginState, 'loading' | 'no-cli'>; raw: string } {
+  // eslint-disable-next-line no-control-regex
+  const raw = String(output ?? '').replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '').trim()
+  const low = raw.toLowerCase()
+  if (/deveco|huawei|华为/.test(low) && !/not logged|no credentials|0 credentials|未登录/.test(low)) {
+    return { state: 'logged-in', raw }
+  }
+  if (/not logged|no credentials|0 credentials|未登录|no auth|empty/.test(low)) {
+    return { state: 'not-logged-in', raw }
+  }
+  return { state: 'unknown', raw }
+}
+
+export function devecoLoginLabel(state: DevecoLoginState): string {
+  switch (state) {
+    case 'loading': return '检测中…'
+    case 'logged-in': return '已登录'
+    case 'not-logged-in': return '未登录'
+    case 'no-cli': return '未检测到命令'
+    default: return '登录状态未确认'
+  }
+}
+
+/** 一次捕获的落定说明：超时/非零/空输出都明示，原文由调用方折叠展示 */
+export function devecoCaptureNote(cmd: string, r: { lines: string[]; exitCode: number | null; timedOut?: boolean } | null, err?: string): string {
+  if (err) return `${cmd} 启动失败：${err}`
+  if (!r) return `${cmd} 未运行`
+  if (r.timedOut) return `${cmd} 超时未返回（已停进程）`
+  if (r.exitCode !== null && r.exitCode !== 0) return `${cmd} 退出码 ${r.exitCode}`
+  if (!r.lines.some(l => l.trim())) return `${cmd} 无输出`
+  return ''
 }

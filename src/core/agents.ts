@@ -305,11 +305,11 @@ export const AGENT_REGISTRY: AgentDef[] = [
     appNames: [], bundleIds: [], cliNames: ['deveco'],
     headlessCli: true,
     installPlan: { type: 'npm', pkg: '@deveco/deveco-code' },
-    loginCommandNative: 'deveco',
+    loginCommandNative: 'deveco auth login',
     qualification: '内置模型标 Free，每日额度以 DevEco 官方为准（官方未开放剩余额度查询）',
     installHint: '装 deveco 命令：终端运行 npm install -g @deveco/deveco-code，装完在终端运行 deveco，用华为账号登录并完成开发者实名（登录与实名由你本人在官方流程办理）',
     cliInstallHint: 'npm install -g @deveco/deveco-code',
-    loginGuide: '在终端运行 deveco，在打开的界面里用华为账号登录，并按官方指引完成开发者实名（登录与实名都由你本人在官方流程办理，魔方不经手账号密码）；完成后回到这里点「重新检测」，即可派活',
+    loginGuide: '在终端运行 deveco auth login，用华为账号登录，并按官方指引完成开发者实名（登录与实名都由你本人在官方流程办理，魔方不经手账号密码）；完成后回到这里点「重新检测」，即可派活',
     multiAccountNote: '仅单账户：使用本机 deveco 现有登录（华为账号），魔方只派活与盯进度，不记细账',
   },
   {

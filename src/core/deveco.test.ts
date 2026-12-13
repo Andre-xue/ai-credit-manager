@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEVECO_DEFAULT_MODEL, DEVECO_FALLBACK_MODELS,
-  buildDevecoRunArgs, parseDevecoModels, parseDevecoStats, resolveDevecoModel,
+  buildDevecoRunArgs, parseDevecoModels, parseDevecoStats, resolveDevecoModel, parseDevecoAuthList, devecoLoginLabel, devecoCaptureNote,
 } from './deveco'
 import { AGENT_REGISTRY, agentDef, agentAvailability, buildCliInvocation, defaultAgentSettings, isAgentSelectable, parseSessionId, relayAddCandidateIds, resolveBotExecutor } from './agents'
 import { parseCliOutput } from './agentOutput'
@@ -140,5 +140,31 @@ describe('DevEco stats 本地已用', () => {
   it('空/报错返回 null 落灰字', () => {
     expect(parseDevecoStats('')).toBeNull()
     expect(parseDevecoStats('error: not logged in')).toBeNull()
+  })
+})
+
+describe('v0.1.629 DevEco 登录态与落定', () => {
+  it('auth list 有 deveco 凭据=已登录', () => {
+    expect(parseDevecoAuthList('Credentials\n● DevEco oauth\n1 credentials').state).toBe('logged-in')
+  })
+  it('auth list 0 条=未登录；形状不明=未确认不冒充', () => {
+    expect(parseDevecoAuthList('0 credentials').state).toBe('not-logged-in')
+    expect(parseDevecoAuthList('some banner').state).toBe('unknown')
+    expect(devecoLoginLabel('unknown')).toBe('登录状态未确认')
+    expect(devecoLoginLabel('no-cli')).toBe('未检测到命令')
+  })
+  it('models 带后缀形状可解析且只认 deveco 通道', () => {
+    const r = parseDevecoModels('deveco/GLM-5.3  Free\nopenai/gpt-x\n- deveco/DeepSeek-V4.1-Flash-1017 (Free)')
+    expect(r.fromFallback).toBe(false)
+    expect(r.models).toEqual(DEVECO_FALLBACK_MODELS)
+  })
+  it('捕获落定说明：超时/非零/空输出明示', () => {
+    expect(devecoCaptureNote('deveco models', { lines: [], exitCode: null, timedOut: true })).toContain('超时')
+    expect(devecoCaptureNote('deveco models', { lines: ['err'], exitCode: 1 })).toContain('退出码 1')
+    expect(devecoCaptureNote('deveco models', { lines: [], exitCode: 0 })).toContain('无输出')
+    expect(devecoCaptureNote('deveco models', { lines: ['deveco/GLM-5.3'], exitCode: 0 })).toBe('')
+  })
+  it('登录命令走 deveco auth login', () => {
+    expect(agentDef('deveco')!.loginCommandNative).toBe('deveco auth login')
   })
 })

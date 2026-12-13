@@ -24,7 +24,7 @@ import {
 } from '../core/agentBridge'
 import { selectPruneVictims, vaultTotals, formatBytes, formatDuration, type VaultEntry } from '../core/agentVault'
 import { JellyToggle } from './agentUi'
-import { DEVECO_FALLBACK_MODELS, parseDevecoModels, parseDevecoStats } from '../core/deveco'
+import { DEVECO_FALLBACK_MODELS, parseDevecoModels, parseDevecoStats, parseDevecoAuthList, devecoLoginLabel, devecoCaptureNote, type DevecoLoginState } from '../core/deveco'
 
 type Cat = 'agents' | 'relay' | 'quota' | 'vault' | 'master' | 'remote'
 
@@ -154,28 +154,58 @@ export function AgentSettingsPanel({ settings, onChange, accounts, quotas, detec
   const [deleting, setDeleting] = useState(false)
   // v0.1.516：平台页签式布局——当前选中平台、显示设置面板与分区分折叠的展开态
   const [selPlatform, setSelPlatform] = useState('antigravity')
-  // v0.1.626：DevEco 详情打开时拉 models + stats（本地已用）；拉不到如实标注回落/灰字
-  const [devecoInfo, setDevecoInfo] = useState<{ models: string[]; fromFallback: boolean; stats: string | null; loading: boolean }>(
-    { models: [...DEVECO_FALLBACK_MODELS], fromFallback: true, stats: null, loading: false })
+  // v0.1.629：DevEco 详情串行拉 auth list → models → stats（并行同开本地库易锁/挂），
+  // 每步落定即更新；超时/非零/空输出明示原因+原文，登录徽标不再无限「检测中」
+  const [devecoInfo, setDevecoInfo] = useState<{
+    models: string[]; fromFallback: boolean; stats: string | null; loading: boolean
+    login: DevecoLoginState; notes: string[]; raw: string
+  }>({ models: [...DEVECO_FALLBACK_MODELS], fromFallback: true, stats: null, loading: false, login: 'unknown', notes: [], raw: '' })
+  const [devecoProbeNonce, setDevecoProbeNonce] = useState(0)
   const devecoCliPath = detectMap.deveco?.cliPath ?? ''
   useEffect(() => {
-    if (selPlatform !== 'deveco' || !devecoCliPath) return
+    if (selPlatform !== 'deveco') return
+    if (!devecoCliPath) {
+      setDevecoInfo(prev => ({ ...prev, loading: false, login: 'no-cli', notes: ['未检测到 deveco 命令'], raw: '' }))
+      return
+    }
     let alive = true
-    setDevecoInfo(prev => ({ ...prev, loading: true }))
-    void Promise.allSettled([
-      agentRunCapture('deveco', ['models'], '', 20000),
-      agentRunCapture('deveco', ['stats'], '', 20000),
-    ]).then(([m, s]) => {
+    setDevecoInfo(prev => ({ ...prev, loading: true, login: 'loading', notes: [], raw: '' }))
+    void (async () => {
+      const notes: string[] = []
+      const raws: string[] = []
+      const run = async (label: string, args: string[], ms: number) => {
+        try {
+          const r = await agentRunCapture('deveco', args, '', ms)
+          const note = devecoCaptureNote(label, r)
+          if (note) notes.push(note)
+          if (r.lines.some(l => l.trim())) raws.push(`$ deveco ${args.join(' ')}\n${r.lines.join('\n')}`)
+          return r
+        } catch (e) {
+          notes.push(devecoCaptureNote(label, null, e instanceof Error ? e.message : String(e)))
+          return null
+        }
+      }
+      const auth = await run('deveco auth list', ['auth', 'list'], 12000)
       if (!alive) return
-      setDevecoInfo({
-        models: m.status === 'fulfilled' ? parseDevecoModels(m.value.lines.join('\n')).models : [...DEVECO_FALLBACK_MODELS],
-        fromFallback: m.status !== 'fulfilled' || parseDevecoModels(m.value.lines.join('\n')).fromFallback,
-        stats: s.status === 'fulfilled' ? parseDevecoStats(s.value.lines.join('\n')) : null,
-        loading: false,
-      })
-    })
+      const login = auth && !auth.timedOut ? parseDevecoAuthList(auth.lines.join('\n')).state : 'unknown'
+      setDevecoInfo(prev => ({ ...prev, login, notes: [...notes], raw: raws.join('\n\n') }))
+      const m = await run('deveco models', ['models'], 20000)
+      if (!alive) return
+      const parsed = m ? parseDevecoModels(m.lines.join('\n')) : { models: [...DEVECO_FALLBACK_MODELS], fromFallback: true }
+      if (parsed.fromFallback && m && !m.timedOut && m.exitCode === 0 && m.lines.some(l => l.trim())) {
+        notes.push('deveco models 输出里没解析到模型行（原文见下）')
+      }
+      setDevecoInfo(prev => ({ ...prev, models: parsed.models, fromFallback: parsed.fromFallback, notes: [...notes], raw: raws.join('\n\n') }))
+      const st = await run('deveco stats', ['stats'], 12000)
+      if (!alive) return
+      setDevecoInfo(prev => ({
+        ...prev, loading: false,
+        stats: st ? parseDevecoStats(st.lines.join('\n')) : null,
+        notes: [...notes], raw: raws.join('\n\n'),
+      }))
+    })()
     return () => { alive = false }
-  }, [selPlatform, devecoCliPath])
+  }, [selPlatform, devecoCliPath, devecoProbeNonce])
   const [displayOpen, setDisplayOpen] = useState(false)
   const [statusOpen, setStatusOpen] = useState(true)
   const [accountsOpen, setAccountsOpen] = useState(true)
@@ -559,18 +589,30 @@ export function AgentSettingsPanel({ settings, onChange, accounts, quotas, detec
         <div className="asp-entry-title">
           <b>默认（现有登录）</b>
           <span className="aw-tag off">仅单账户</span>
-          <span className={`asp-login ${singleLogin ?? 'unknown'}`}>{loginText(singleLogin, def)}</span>
+          {def.id === 'deveco'
+            ? <span className={`asp-login ${devecoInfo.login === 'logged-in' ? 'yes' : devecoInfo.login === 'not-logged-in' || devecoInfo.login === 'no-cli' ? 'no' : 'unknown'}`}>{devecoLoginLabel(devecoInfo.login)}</span>
+            : <span className={`asp-login ${singleLogin ?? 'unknown'}`}>{loginText(singleLogin, def)}</span>}
         </div>
         <UsageLine u={agentUsage(ledger, def.id, Date.now())} />
         <QuotaArea view={agentQuotaView(def, undefined, nativeEntryId(def.id), quotas, quotaCache, Date.now())} />
         {def.id === 'deveco' && (
           <div className="aw-note">
-            <div>可用模型（{devecoInfo.fromFallback ? '内置清单，deveco models 未拉到' : 'deveco models 实时拉取'}）：{devecoInfo.models.map(m => `${m.replace(/^deveco\//, '')}（Free）`).join(' · ')}；派活卡选 DevEco Code 时可切换模型与思考强度。</div>
+            <div>可用模型（{devecoInfo.loading ? '正在拉取…' : devecoInfo.fromFallback ? '内置清单，deveco models 未拉到' : 'deveco models 实时拉取'}）：{devecoInfo.models.map(m => `${m.replace(/^deveco\//, '')}（Free）`).join(' · ')}；派活卡选 DevEco Code 时可切换模型与思考强度。</div>
+            {devecoInfo.login === 'not-logged-in' && <div>尚未登录华为账号：在终端运行 deveco auth login 完成登录与开发者实名后，点下方重新读取。</div>}
+            {devecoInfo.login === 'unknown' && !devecoInfo.loading && <div>登录状态未确认（deveco auth list 没给出明确结果，原文见下）；派活失败时会透出官方原文。</div>}
+            {devecoInfo.notes.map(n => <div key={n}>{n}</div>)}
             {devecoInfo.loading
-              ? <div>正在读取本机已用统计（deveco stats）…</div>
+              ? <div>正在读取登录状态 / 模型 / 本机已用统计…</div>
               : devecoInfo.stats
                 ? <><div>本机已用统计（deveco stats，非官方剩余额度）：</div><pre className="asp-install-out">{devecoInfo.stats}</pre></>
-                : <div>本机已用统计暂读不到（deveco stats 无输出或未登录），剩余额度以 DevEco 官方为准。</div>}
+                : <div>本机已用统计暂读不到，剩余额度以 DevEco 官方为准。</div>}
+            {!!devecoInfo.raw && (
+              <details>
+                <summary>命令原文（auth list / models / stats）</summary>
+                <pre className="asp-install-out">{devecoInfo.raw}</pre>
+              </details>
+            )}
+            <button className="btn sm ghost" disabled={devecoInfo.loading} onClick={() => setDevecoProbeNonce(n => n + 1)}>重新读取</button>
           </div>
         )}
         <div className="aw-note">{def.multiAccountNote}</div>

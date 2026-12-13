@@ -2813,6 +2813,71 @@ fn agent_runs() -> &'static std::sync::Mutex<std::collections::HashMap<String, A
 #[cfg(unix)]
 extern "C" { fn setsid() -> i32; }
 
+
+/// GUI 进程缺失、终端里却有的环境（v0.1.629）：代理与 XDG 目录。
+/// DevEco/OpenCode 的登录凭据与模型刷新走 XDG 目录 + 网络：终端设了
+/// XDG_*/HTTP(S)_PROXY 而 GUI 没继承时，stats（本地库）通、models（要
+/// 读凭据+联网）挂——与真机症状一致。从登录 shell 白名单补齐，缓存一次，
+/// 3 秒不返回就放弃（不拖住派活）。
+fn agent_login_shell_env() -> &'static Vec<(String, String)> {
+    static CACHE: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        let mut out: Vec<(String, String)> = Vec::new();
+        #[cfg(unix)]
+        {
+            const KEYS: [&str; 12] = [
+                "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+                "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+                "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+            ];
+            let missing: Vec<&str> = KEYS.iter().copied()
+                .filter(|k| std::env::var_os(k).is_none()).collect();
+            if !missing.is_empty() {
+                let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
+                let script = missing.iter()
+                    .map(|k| format!("printf '%s\t%s\n' '{0}' "${0}"", k))
+                    .collect::<Vec<_>>().join("; ");
+                if let Ok(mut child) = std::process::Command::new(&shell)
+                    .args(["-lc", &script])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                {
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                    loop {
+                        match child.try_wait() {
+                            Ok(Some(_)) => break,
+                            Ok(None) => {
+                                if std::time::Instant::now() > deadline {
+                                    let _ = child.kill();
+                                    let _ = child.wait();
+                                    return out;
+                                }
+                                std::thread::sleep(std::time::Duration::from_millis(50));
+                            }
+                            Err(_) => return out,
+                        }
+                    }
+                    if let Some(mut so) = child.stdout.take() {
+                        use std::io::Read;
+                        let mut text = String::new();
+                        let _ = so.read_to_string(&mut text);
+                        for line in text.lines() {
+                            if let Some((k, v)) = line.split_once('\t') {
+                                if KEYS.contains(&k) && !v.trim().is_empty() {
+                                    out.push((k.to_string(), v.trim().to_string()));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out
+    })
+}
+
 #[tauri::command]
 fn agent_run_start(run_id: String, command: String, args: Vec<String>, cwd: String, env_pairs: Vec<(String, String)>) -> Result<u32, String> {
     use std::process::{Command, Stdio};
@@ -2827,7 +2892,14 @@ fn agent_run_start(run_id: String, command: String, args: Vec<String>, cwd: Stri
     // 命令可能在补全目录之外，env node 脚本会因缺 node 启动失败（Codex 真机实证）
     let child_path = agent_child_path(&cmd_path);
     let mut cmd = Command::new(&cmd_path);
-    cmd.args(&args).env("PATH", &child_path).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // v0.1.629：stdin 明确关闭——OpenCode 系非 TTY 下会等 stdin EOF 才动
+    // （models/run 挂起、stats 不读 stdin 所以通）；TERM/NO_COLOR 去交互色码
+    cmd.args(&args).env("PATH", &child_path)
+        .env("TERM", "dumb").env("NO_COLOR", "1")
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    for (k, v) in agent_login_shell_env() {
+        if std::env::var_os(k).is_none() { cmd.env(k, v); }
+    }
     for (k, v) in &env_pairs {
         // 环境变量名只允许大写字母/数字/下划线，防注入怪名
         if !k.is_empty() && k.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
@@ -2836,6 +2908,9 @@ fn agent_run_start(run_id: String, command: String, args: Vec<String>, cwd: Stri
     }
     if !cwd.is_empty() && std::path::Path::new(&cwd).is_dir() {
         cmd.current_dir(&cwd);
+    } else if let Some(home) = std::env::var_os("HOME") {
+        // GUI 进程 cwd 常为 /，配置扫描/相对路径全错位；缺省落 HOME 与终端一致
+        cmd.current_dir(home);
     }
     #[cfg(unix)]
     unsafe {
