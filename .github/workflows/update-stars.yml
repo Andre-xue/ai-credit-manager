@@ -1,0 +1,50 @@
+name: Update stars.json
+
+# v0.1.623：排行/Skill 星数由 Actions 每日用 GITHUB_TOKEN 拉取写 stars.json，
+# App 只拉 raw 文件，不再直连 api.github.com（未登录限额共享 IP 必撞 403）。
+on:
+  schedule:
+    - cron: '23 17 * * *' # UTC 17:23 = 北京时间次日 01:23
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/core/githubRank.ts'
+      - 'src/core/skillLib.ts'
+      - 'scripts/update-stars.mjs'
+      - '.github/workflows/update-stars.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-stars
+  cancel-in-progress: false
+
+jobs:
+  update-stars:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 拉取全部仓库星数写 stars.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/update-stars.mjs
+
+      - name: 有变化才提交
+        run: |
+          if git diff --quiet -- stars.json; then
+            echo "stars.json 无变化，不提交"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stars.json
+          git commit -m "chore: 每日更新 stars.json（排行/Skill 星数） [skip ci]"
+          git push

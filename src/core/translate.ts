@@ -115,6 +115,8 @@ async function translateFree(text: string, target: string, source: string, freeE
   }
   const out = json?.responseData?.translatedText
   if (!out) throw new Error(json?.responseDetails || 'MyMemory 未返回译文')
+  // 额度耗尽时 MyMemory 把警告塞进 translatedText，不能当译文用
+  if (String(out).includes('MYMEMORY WARNING')) throw new Error('MyMemory 今日免费额度已用完')
   return out as string
 }
 
@@ -152,6 +154,7 @@ export interface TranslateOptions {
   localModel?: string      // 本地翻译模型名
   freeAi?: FreeAiOption    // 免费 AI 模型（engine='freeai' 时使用）
   onProgress?: (done: number, total: number) => void
+  chunkChars?: number       // 单块字数上限，默认 450（MyMemory 约束）；Google 免费端点可放大
 }
 
 /** 用免费 AI 模型翻译（Zen / Kilo / APIsFreeLLM 通道，提示词与本地引擎同款） */
@@ -165,7 +168,7 @@ async function translateByFreeAi(opt: FreeAiOption, text: string, target: string
  *  但若全部块都失败则抛错——否则会把原文当作「译文」返回，出现译文与原文一模一样的假成功
  *  （如 Zen 免费池限额、账户 Key 失效时）。调用方均有 try/catch + 提示。 */
 export async function translateText(text: string, opts: TranslateOptions): Promise<string> {
-  const chunks = chunkForTranslate(text)
+  const chunks = chunkForTranslate(text, opts.chunkChars ?? 450)
   if (!chunks.length) return ''
   const pwd = getBiometricPassword()
   const results: string[] = []

@@ -4287,7 +4287,6 @@ html.pop-dragging .ai-model-pop {
 .gr-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .gr-head h3{margin:0;font-size:17px}
 .gr-updated{color:var(--text-3);font-size:12px;margin-left:auto}
-.gr-err{color:#c0392b;font-size:13px}
 .gr-plats,.gr-detail-tabs,.gr-inst-plats{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .gr-tab{border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:999px;padding:6px 14px;cursor:pointer;font:inherit;font-size:13px}
 .gr-tab.on{background:var(--primary);color:#fff;border-color:var(--primary)}
@@ -4320,10 +4319,22 @@ html.pop-dragging .ai-model-pop {
 .gr-links{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .gr-link{display:inline-flex;gap:6px;align-items:center;border:0;background:transparent;color:var(--primary);cursor:pointer;font:inherit;font-size:13.5px;padding:0;word-break:break-all;text-align:left}
 .gr-downloads{display:flex;flex-direction:column;gap:8px}
+.gr-misc summary{cursor:pointer;color:var(--text-3);font-size:13px;padding:6px 0}
+.gr-misc .gr-assets{margin-top:8px}
+.gr-cmd code{white-space:pre-wrap}
 .gr-assets{display:flex;flex-wrap:wrap;gap:8px}
 .gr-asset{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:10px;padding:8px 12px;cursor:pointer;font:inherit;font-size:12.5px}
 .gr-asset em{font-style:normal;color:var(--text-3)}
 .gr-note{color:var(--text-3);font-size:13px}
+.gr-readme-wrap{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.gr-readme-wrap>*{max-width:100%}
+.gr-readme{font-size:14px;line-height:1.75;word-break:break-word;min-width:0;width:100%}
+.gr-readme img{max-width:100%;height:auto}
+.gr-readme pre{overflow-x:auto;background:var(--bg,#0001);border-radius:10px;padding:12px}
+.gr-readme code{word-break:break-all}
+.gr-readme table{display:block;overflow-x:auto;border-collapse:collapse}
+.gr-readme th,.gr-readme td{border:1px solid var(--border);padding:6px 10px}
+.gr-readme h1{font-size:22px}.gr-readme h2{font-size:18px}.gr-readme h3{font-size:16px}
 .gr-inst{display:flex;flex-direction:column;gap:6px;border:1px solid var(--border);border-radius:14px;padding:14px;background:var(--panel)}
 .gr-inst p{margin:0;font-size:13.5px;line-height:1.6}
 .gr-cmd{display:flex;align-items:center;gap:10px;background:var(--bg,#0001);border-radius:10px;padding:8px 12px}

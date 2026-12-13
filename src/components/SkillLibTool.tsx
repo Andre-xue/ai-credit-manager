@@ -9,14 +9,15 @@ import {
   type SkillItem, type AiProduct, type Region, type Usage, type SkillFunc, type SkillAudit,
 } from '../core/skillLib'
 import { isDesktopApp, openExternal } from '../core/openExternal'
+import { ReadmeView } from './ReadmeView'
 
 const fmt = (n: number) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
 
 export function SkillLibTool({ notify, onBack }: { notify: (m: string) => void; onBack: () => void }) {
   const [items, setItems] = useState<SkillItem[]>(() => loadSkillCache()?.items ?? seedSkillItems())
-  const [updatedAt, setUpdatedAt] = useState<number | null>(() => loadSkillCache()?.at ?? null)
+  const [updatedAt, setUpdatedAt] = useState<number | null>(() => loadSkillCache()?.dataAt ?? null)
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
+  const [note, setNote] = useState('')
   const [region, setRegion] = useState<Region | '全部'>('全部')
   const [company, setCompany] = useState('全部')
   const [usage, setUsage] = useState<Usage | '全部'>('全部')
@@ -31,12 +32,12 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string) => void; 
   const refresh = async (force: boolean) => {
     const cache = loadSkillCache()
     if (!force && cache && isCacheToday(cache.at)) return
-    setBusy(true); setErr('')
+    setBusy(true); setNote('')
     try {
-      const fresh = await fetchSkillItems()
-      setItems(fresh); setUpdatedAt(Date.now())
-    } catch (e) {
-      setErr(`拉取失败：${e instanceof Error ? e.message : String(e)}${cache ? `，显示 ${new Date(cache.at).toLocaleString('zh-CN')} 的缓存数据` : '，显示内置种子数据'}`)
+      const fresh = await fetchSkillItems(force)
+      setItems(fresh.items); setUpdatedAt(fresh.dataAt)
+    } catch {
+      setNote(cache ? `暂时拉不到最新数据，显示 ${new Date(cache.dataAt).toLocaleDateString('zh-CN')} 的数据` : '暂时拉不到最新数据，显示内置数据')
     } finally { setBusy(false) }
   }
   useEffect(() => { void refresh(false) }, []) // 每日自动更新
@@ -58,13 +59,13 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string) => void; 
         <button className="btn sm ghost" onClick={onBack}><ArrowLeft size={14} /> 返回</button>
         <h3>Skill 库</h3>
         <span className="gr-updated">
-          {busy ? '拉取中…' : updatedAt ? `数据更新于 ${new Date(updatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : '内置种子数据'}
+          {busy ? '更新中…' : updatedAt ? `数据更新于 ${new Date(updatedAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}` : '内置数据'}
         </span>
         <button className="btn sm" disabled={busy} onClick={() => void refresh(true)}>
           {busy ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} 刷新星数
         </button>
       </div>
-      {err && <div className="gr-err">{err}</div>}
+      {note && <div className="gr-note">{note}</div>}
       <div className="sk-crumb">{region === '全部' ? '全部地区' : region} › {company === '全部' ? '全部公司' : company} › {usage === '全部' ? '全部用途' : usage} › {func === '全部' ? '全部功能' : func} › {selectedProduct?.name ?? '全部产品'}</div>
 
       <div className="sk-row"><span className="sk-step">1</span><b>国内 / 国外</b>
@@ -216,7 +217,6 @@ function SkillDetail({ item, product, scoped, notify, onBack }: {
       </div>
       {tab === 'intro' ? (
         <div className="gr-intro">
-          <p className="gr-intro-desc">{item.desc}</p>
           <div className="gr-facts">
             <span><Star size={14} /> Star {item.stars.toLocaleString()}</span>
             <span><GitFork size={14} /> Fork {item.forks.toLocaleString()}</span>
@@ -225,6 +225,7 @@ function SkillDetail({ item, product, scoped, notify, onBack }: {
             {item.updatedAt && <span>最近更新 {item.updatedAt.slice(0, 10)}</span>}
             <span>触发词：{item.trigger}</span>
           </div>
+          <ReadmeView repo={item.repo} defaultBranch={item.defaultBranch} fallbackDesc={item.desc} />
         </div>
       ) : (
         <div className="gr-addr">

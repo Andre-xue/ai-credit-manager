@@ -51,75 +51,75 @@ export const AI_PRODUCTS: AiProduct[] = [
   Prod('feishu', '飞书智能伙伴', '国内', '字节跳动', '办公助理', 'prompt'),
 ]
 
-export interface SkillSeed { repo: string; func: SkillFunc; desc: string; trigger: string; seedStars?: number }
-export interface SkillItem extends SkillSeed { stars: number; forks: number; language: string; license: string; updatedAt: string }
-const S = (repo: string, func: SkillFunc, desc: string, trigger: string, seedStars = 0): SkillSeed => ({ repo, func, desc, trigger, seedStars })
+export interface SkillSeed { repo: string; func: SkillFunc; desc: string; trigger: string; seedStars?: number; seedForks?: number }
+export interface SkillItem extends SkillSeed { stars: number; forks: number; language: string; license: string; updatedAt: string; defaultBranch?: string }
+const S = (repo: string, func: SkillFunc, desc: string, trigger: string, seedStars = 0, seedForks = 0): SkillSeed => ({ repo, func, desc, trigger, seedStars, seedForks })
 
 export const SKILL_CATALOG: SkillSeed[] = [
-  S('obra/superpowers', '开发编程', '头脑风暴、计划、TDD、审查一整套开发工作法', '用 superpowers 先做计划再动手', 337018),
-  S('anthropics/skills', '开发编程', 'Anthropic 官方 Agent Skills 合集', '装官方 skills 干活', 207568),
-  S('addyosmani/agent-skills', '开发编程', '生产级工程技能：规格、测试、性能、安全', '按工程技能流程做这个功能', 124443),
-  S('garrytan/gstack', '代码审查', '审查、QA 与危险命令守卫，代码可信交付', '用 gstack 审查这次改动', 143818),
-  S('DietrichGebert/ponytail', '开发编程', '让 Agent 像老练工程师一样少写代码', '用最省代码的方式实现', 211037),
-  S('wshobson/agents', '开发编程', '插件、Agent、Skill 与命令大合集', '找个现成 agent 来做', 43531),
-  S('davila7/claude-code-templates', '开发编程', 'Claude Code 组件注册表与 CLI', '装个模板组件', 34978),
-  S('hesreallyhim/awesome-claude-code', '学习研究', 'Claude Code 资源精选清单', '查 Claude Code 有什么好工具', 59949),
-  S('ComposioHQ/awesome-claude-skills', '学习研究', 'Claude Skills 精选清单', '找现成 skill', 81555),
-  S('sickn33/agentic-awesome-skills', '开发编程', '三千多个可复用 Agent Skill', '从技能库挑一个装', 51419),
-  S('VoltAgent/claude-code-skills', '开发编程', '一千多个 Claude Code Skill 精选', '挑个 skill 装上', 38050),
-  S('alirezarezvani/claude-skills', '办公效率', '四百多个 Skill 与插件，覆盖多岗位', '找办公类 skill', 31220),
-  S('github/awesome-copilot', '开发编程', '社区指令、Agent、Skill 与配置合集', '装 Copilot 社区技能', 42088),
-  S('trailofbits/skills', '安全审计', 'Trail of Bits 安全审计技能市场', '用安全技能审这份代码', 8793),
-  S('NVIDIA/SkillSpector', '安全审计', '扫描 Skill 本身的恶意模式与漏洞', '装前先扫这个 skill', 29594),
-  S('alibaba/open-code-review', '代码审查', '阿里实战的代码审查工具', '审查这个 PR', 59330),
-  S('coldteadotai/pr-lens', '代码审查', '快速看懂 PR 改了什么', '帮我看懂这个 PR', 2479),
-  S('Leonxlnx/taste-skill', '图片设计', '给编码 Agent 艺术指导与参考图品味', '界面做得有品味一点', 128811),
-  S('pbakaus/impeccable', '图片设计', '设计词汇与打磨指令，去 AI 味', '把界面打磨一下', 125911),
-  S('emilkowalski/skills', '图片设计', '设计师与工程师的动效/界面技能', '加个顺滑的动效', 65046),
-  S('jakubkrehel/skills', '图片设计', '界面、排版、配色、无障碍技能组', '按界面规范改一版', 14069),
-  S('komako-workshop/stringers', '图片设计', '真实 iOS 界面风格库，换风格去 AI 味', '用 stringers 换个风格', 1073),
-  S('alchaincyf/huashu-design', '图片设计', '一句话出网页/App 原型/宣传图', '做一张宣传图', 32185),
-  S('cathrynlavery/diagram-design', '图片设计', '编辑级图表与示意图设计', '画一张架构图', 81800),
-  S('tt-a1i/archify', '文档写作', '把想法/代码库变交互图与一页答案', '把这个做成一页图', 109213),
-  S('heygen-com/hyperframes', '视频制作', '开源 AI 视频剪辑，改自己的素材', '剪一条产品视频', 100823),
-  S('Vincentwei1021/video-shotcraft', '视频制作', '电影感可编辑产品宣传片技能', '做条产品宣传片', 26767),
-  S('zenstory-ai/drama-skills', '视频制作', 'AI 短剧漫剧：剧本分镜生图生视频剪辑', '做一集 AI 短剧', 5701),
-  S('UnderleveledBuilder/awesome-short-drama-skills', '视频制作', '短剧漫剧 Skill 精选与提示词', '找短剧技能', 3337),
-  S('alchaincyf/huashu-motion', '视频制作', '一键直出商业级产品宣传片', '出一条宣传片', 3649),
-  S('zhuyansen/awesome-claude-video-skills', '视频制作', '视频类 Skill 与工具包精选', '找视频技能', 3793),
-  S('mvanhorn/last30days-skill', '联网搜索', '近 30 天全网话题研究', '最近30天大家在聊什么', 83971),
-  S('Panniantong/Agent-Reach', '联网搜索', '读 B站/V2EX/GitHub/YouTube 等链接', '读一下这个链接', 119947),
-  S('browser-act/skills', '下载抓取', '浏览器自动化 CLI，突破反爬', '用浏览器自动操作这个站', 6494),
-  S('citrolabs/ego-lite', '自动化', '为 Agent 做的快速浏览器', '打开这个网页操作', 27631),
-  S('blader/humanizer', '翻译语言', '去掉文本里的 AI 生成痕迹，改写润色', '把这段改得像人写的', 80067),
-  S('geekjourneyx/md2wechat-skill', '文档写作', '公众号创作发布：排版配图草稿', '发一篇公众号', 3846),
-  S('virgiliojr94/book-to-skill', '学习研究', '把书和文档变成可查的 Skill', '把这本书做成 skill', 40275),
-  S('K-Dense-AI/scientific-agent-skills', '数据分析', '把 Agent 变成 AI 科学家', '做个文献调研', 60413),
-  S('alchaincyf/nuwa-skill', '学习研究', '蒸馏任何人的思维方式成 Skill', '蒸馏一个人物视角', 40339),
-  S('KKKKhazix/khazix-skills', '办公效率', '卡兹克开源 Skill 合集', '装卡兹克的技能', 23686),
-  S('JimLiu/baoyu-skills', '办公效率', '宝玉的 Skill 合集', '装宝玉的技能', 28387),
-  S('coreyhaines31/marketingskills', '营销运营', '营销技能：转化、文案、SEO、分析', '做一版落地页文案', 66024),
-  S('Illyism/seo-skills', '营销运营', '30 个 SEO Skill', '优化这个页面的 SEO', 2386),
-  S('nowork-studio/notfair-plugin', '营销运营', 'SEO/GEO 与营销技能', '做 GEO 优化', 4400),
-  S('phuryn/pm-skills', '办公效率', '产品经理技能市场一百多个', '写一份 PRD', 28730),
-  S('career-ops-hq/career-ops', '办公效率', 'AI 求职 Agent：扫职位评分投递', '帮我找工作投递', 88173),
-  S('OthmanAdi/planning-with-files', '办公效率', '用文件做计划的 Markdown 技能', '用文件规划这个任务', 28539),
-  S('Ar9av/obsidian-wiki', '办公效率', '用 Obsidian 建第二大脑', '整理我的笔记库', 3970),
-  S('googleworkspace/cli', '办公效率', 'Google Workspace API 命令行', '查我的日历和邮件', 32747),
-  S('antonbabenko/terraform-skill', '自动化', 'Terraform/OpenTofu 测试与 CI 技能', '写 Terraform 模块', 2533),
-  S('addyosmani/web-quality-skills', '代码审查', '按 Lighthouse 优化网页质量', '优化网页性能', 3267),
-  S('EL4CTEO/blender-skills', '图片设计', 'Blender 专业工作流技能', '用 Blender 做个模型', 5815),
-  S('scenario-labs/skills', '图片设计', '生成图片视频音频 3D 素材', '生成一组素材', 5059),
-  S('oil-oil/oil-ui', '图片设计', 'UI 设计技能：探索方向出稿', '探索几个 UI 方向', 4574),
-  S('plugin87/ux-ui-agent-skills', '图片设计', '设计系统技能组', '建一套设计系统', 3307),
-  S('iart-ai/motion-skills', '视频制作', '56 个动效技能', '给页面加动效', 3010),
-  S('Jakeschincariol/linkedin-agent-skill', '营销运营', '运营 LinkedIn 账号的技能组', '写一条 LinkedIn 帖子', 4465),
-  S('rebelytics/one-skill-to-rule-them-all', '开发编程', '改进 Skill 本身的元技能', '优化这个 skill', 4176),
-  S('parcadei/Continuous-Claude-v3', '开发编程', 'Claude Code 上下文管理与账本', '保持长任务上下文', 3960),
-  S('davepoon/buildwithclaude', '学习研究', '找 Skill/Agent/命令的一站式枢纽', '搜个现成技能', 3861),
-  S('wondelai/skills', '营销运营', '商业营销 UX 编程框架技能', '用框架分析这个产品', 3407),
-  S('rohitg00/pro-workflow', '开发编程', '从纠正中学习的自纠正记忆', '记住这次的纠正', 2986),
-  S('alchaincyf/huashu-skills', '办公效率', '花叔全部开源 Skill 总目录', '装花叔的技能', 2427),
+  S('obra/superpowers', '开发编程', '头脑风暴、计划、TDD、审查一整套开发工作法', '用 superpowers 先做计划再动手', 337034, 30084),
+  S('anthropics/skills', '开发编程', 'Anthropic 官方 Agent Skills 合集', '装官方 skills 干活', 207584, 24313),
+  S('addyosmani/agent-skills', '开发编程', '生产级工程技能：规格、测试、性能、安全', '按工程技能流程做这个功能', 124446, 12966),
+  S('garrytan/gstack', '代码审查', '审查、QA 与危险命令守卫，代码可信交付', '用 gstack 审查这次改动', 143828, 21358),
+  S('DietrichGebert/ponytail', '开发编程', '让 Agent 像老练工程师一样少写代码', '用最省代码的方式实现', 211098, 12607),
+  S('wshobson/agents', '开发编程', '插件、Agent、Skill 与命令大合集', '找个现成 agent 来做', 43532, 4608),
+  S('davila7/claude-code-templates', '开发编程', 'Claude Code 组件注册表与 CLI', '装个模板组件', 34978, 4366),
+  S('hesreallyhim/awesome-claude-code', '学习研究', 'Claude Code 资源精选清单', '查 Claude Code 有什么好工具', 59949, 5078),
+  S('ComposioHQ/awesome-claude-skills', '学习研究', 'Claude Skills 精选清单', '找现成 skill', 81558, 10275),
+  S('sickn33/agentic-awesome-skills', '开发编程', '三千多个可复用 Agent Skill', '从技能库挑一个装', 51420, 7491),
+  S('VoltAgent/claude-code-skills', '开发编程', '一千多个 Claude Code Skill 精选', '挑个 skill 装上', 38050, 4471),
+  S('alirezarezvani/claude-skills', '办公效率', '四百多个 Skill 与插件，覆盖多岗位', '找办公类 skill', 31220, 4281),
+  S('github/awesome-copilot', '开发编程', '社区指令、Agent、Skill 与配置合集', '装 Copilot 社区技能', 42087, 5564),
+  S('trailofbits/skills', '安全审计', 'Trail of Bits 安全审计技能市场', '用安全技能审这份代码', 8793, 770),
+  S('NVIDIA/SkillSpector', '安全审计', '扫描 Skill 本身的恶意模式与漏洞', '装前先扫这个 skill', 29594, 2698),
+  S('alibaba/open-code-review', '代码审查', '阿里实战的代码审查工具', '审查这个 PR', 59334, 4697),
+  S('coldteadotai/pr-lens', '代码审查', '快速看懂 PR 改了什么', '帮我看懂这个 PR', 2479, 107),
+  S('Leonxlnx/taste-skill', '图片设计', '给编码 Agent 艺术指导与参考图品味', '界面做得有品味一点', 128823, 8737),
+  S('pbakaus/impeccable', '图片设计', '设计词汇与打磨指令，去 AI 味', '把界面打磨一下', 125922, 7671),
+  S('emilkowalski/skills', '图片设计', '设计师与工程师的动效/界面技能', '加个顺滑的动效', 65052, 3921),
+  S('jakubkrehel/skills', '图片设计', '界面、排版、配色、无障碍技能组', '按界面规范改一版', 14070, 568),
+  S('komako-workshop/stringers', '图片设计', '真实 iOS 界面风格库，换风格去 AI 味', '用 stringers 换个风格', 1077, 89),
+  S('alchaincyf/huashu-design', '图片设计', '一句话出网页/App 原型/宣传图', '做一张宣传图', 32187, 3360),
+  S('cathrynlavery/diagram-design', '图片设计', '编辑级图表与示意图设计', '画一张架构图', 81807, 5640),
+  S('tt-a1i/archify', '文档写作', '把想法/代码库变交互图与一页答案', '把这个做成一页图', 109234, 7534),
+  S('heygen-com/hyperframes', '视频制作', '开源 AI 视频剪辑，改自己的素材', '剪一条产品视频', 100931, 9612),
+  S('Vincentwei1021/video-shotcraft', '视频制作', '电影感可编辑产品宣传片技能', '做条产品宣传片', 26772, 2407),
+  S('zenstory-ai/drama-skills', '视频制作', 'AI 短剧漫剧：剧本分镜生图生视频剪辑', '做一集 AI 短剧', 5702, 913),
+  S('UnderleveledBuilder/awesome-short-drama-skills', '视频制作', '短剧漫剧 Skill 精选与提示词', '找短剧技能', 3337, 404),
+  S('alchaincyf/huashu-motion', '视频制作', '一键直出商业级产品宣传片', '出一条宣传片', 3650, 380),
+  S('zhuyansen/awesome-claude-video-skills', '视频制作', '视频类 Skill 与工具包精选', '找视频技能', 3795, 370),
+  S('mvanhorn/last30days-skill', '联网搜索', '近 30 天全网话题研究', '最近30天大家在聊什么', 83984, 7600),
+  S('Panniantong/Agent-Reach', '联网搜索', '读 B站/V2EX/GitHub/YouTube 等链接', '读一下这个链接', 119958, 10874),
+  S('browser-act/skills', '下载抓取', '浏览器自动化 CLI，突破反爬', '用浏览器自动操作这个站', 6494, 359),
+  S('citrolabs/ego-lite', '自动化', '为 Agent 做的快速浏览器', '打开这个网页操作', 27635, 1550),
+  S('blader/humanizer', '翻译语言', '去掉文本里的 AI 生成痕迹，改写润色', '把这段改得像人写的', 80077, 6350),
+  S('geekjourneyx/md2wechat-skill', '文档写作', '公众号创作发布：排版配图草稿', '发一篇公众号', 3846, 426),
+  S('virgiliojr94/book-to-skill', '学习研究', '把书和文档变成可查的 Skill', '把这本书做成 skill', 40277, 4317),
+  S('K-Dense-AI/scientific-agent-skills', '数据分析', '把 Agent 变成 AI 科学家', '做个文献调研', 60420, 5262),
+  S('alchaincyf/nuwa-skill', '学习研究', '蒸馏任何人的思维方式成 Skill', '蒸馏一个人物视角', 40340, 5089),
+  S('KKKKhazix/khazix-skills', '办公效率', '卡兹克开源 Skill 合集', '装卡兹克的技能', 23686, 2517),
+  S('JimLiu/baoyu-skills', '办公效率', '宝玉的 Skill 合集', '装宝玉的技能', 28389, 3076),
+  S('coreyhaines31/marketingskills', '营销运营', '营销技能：转化、文案、SEO、分析', '做一版落地页文案', 66030, 9842),
+  S('Illyism/seo-skills', '营销运营', '30 个 SEO Skill', '优化这个页面的 SEO', 2386, 255),
+  S('nowork-studio/notfair-plugin', '营销运营', 'SEO/GEO 与营销技能', '做 GEO 优化', 4400, 552),
+  S('phuryn/pm-skills', '办公效率', '产品经理技能市场一百多个', '写一份 PRD', 28730, 2909),
+  S('career-ops-hq/career-ops', '办公效率', 'AI 求职 Agent：扫职位评分投递', '帮我找工作投递', 88179, 16043),
+  S('OthmanAdi/planning-with-files', '办公效率', '用文件做计划的 Markdown 技能', '用文件规划这个任务', 28539, 2353),
+  S('Ar9av/obsidian-wiki', '办公效率', '用 Obsidian 建第二大脑', '整理我的笔记库', 3971, 393),
+  S('googleworkspace/cli', '办公效率', 'Google Workspace API 命令行', '查我的日历和邮件', 32747, 2040),
+  S('antonbabenko/terraform-skill', '自动化', 'Terraform/OpenTofu 测试与 CI 技能', '写 Terraform 模块', 2533, 234),
+  S('addyosmani/web-quality-skills', '代码审查', '按 Lighthouse 优化网页质量', '优化网页性能', 3267, 278),
+  S('EL4CTEO/blender-skills', '图片设计', 'Blender 专业工作流技能', '用 Blender 做个模型', 5817, 554),
+  S('scenario-labs/skills', '图片设计', '生成图片视频音频 3D 素材', '生成一组素材', 5059, 490),
+  S('oil-oil/oil-ui', '图片设计', 'UI 设计技能：探索方向出稿', '探索几个 UI 方向', 4575, 270),
+  S('plugin87/ux-ui-agent-skills', '图片设计', '设计系统技能组', '建一套设计系统', 3307, 322),
+  S('iart-ai/motion-skills', '视频制作', '56 个动效技能', '给页面加动效', 3012, 348),
+  S('Jakeschincariol/linkedin-agent-skill', '营销运营', '运营 LinkedIn 账号的技能组', '写一条 LinkedIn 帖子', 4467, 739),
+  S('rebelytics/one-skill-to-rule-them-all', '开发编程', '改进 Skill 本身的元技能', '优化这个 skill', 4177, 427),
+  S('parcadei/Continuous-Claude-v3', '开发编程', 'Claude Code 上下文管理与账本', '保持长任务上下文', 3960, 306),
+  S('davepoon/buildwithclaude', '学习研究', '找 Skill/Agent/命令的一站式枢纽', '搜个现成技能', 3861, 875),
+  S('wondelai/skills', '营销运营', '商业营销 UX 编程框架技能', '用框架分析这个产品', 3407, 337),
+  S('rohitg00/pro-workflow', '开发编程', '从纠正中学习的自纠正记忆', '记住这次的纠正', 2986, 300),
+  S('alchaincyf/huashu-skills', '办公效率', '花叔全部开源 Skill 总目录', '装花叔的技能', 2427, 322),
 ]
 
 export interface SkillFilter { region: Region | '全部'; company: string; usage: Usage | '全部'; func: SkillFunc | '全部'; productId: string; query: string }
@@ -161,24 +161,26 @@ export function skillPage<T>(items: T[], page: number): { pageItems: T[]; pages:
   return { pageItems: items.slice((p - 1) * SKILL_PAGE_SIZE, p * SKILL_PAGE_SIZE), pages, page: p }
 }
 
-const CACHE_KEY = 'acm.skillLib.v1'
-export interface SkillCache { at: number; items: SkillItem[] }
+// v2：623 换 stars.json 数据源，旧缓存（fork 全 0）作废重拉
+const CACHE_KEY = 'acm.skillLib.v2'
+export interface SkillCache { at: number; dataAt: number; items: SkillItem[] }
 export function loadSkillCache(): SkillCache | null {
   try { const raw = localStorage.getItem(CACHE_KEY); return raw ? JSON.parse(raw) as SkillCache : null } catch { return null }
 }
 export { isCacheToday }
 
-function toItem(seed: SkillSeed, m?: { stars: number; forks: number; language: string; license: string; updatedAt: string }): SkillItem {
-  return { ...seed, stars: m?.stars ?? seed.seedStars ?? 0, forks: m?.forks ?? 0, language: m?.language ?? '', license: m?.license ?? '', updatedAt: m?.updatedAt ?? '' }
+function toItem(seed: SkillSeed, m?: { stars: number; forks: number; language: string; license: string; updatedAt: string; defaultBranch?: string }): SkillItem {
+  return { ...seed, stars: m?.stars ?? seed.seedStars ?? 0, forks: m?.forks ?? seed.seedForks ?? 0, language: m?.language ?? '', license: m?.license ?? '', updatedAt: m?.updatedAt ?? '', defaultBranch: m?.defaultBranch }
 }
 export function seedSkillItems(): SkillItem[] { return SKILL_CATALOG.map(s => toItem(s)) }
 
-/** 每日实时拉星数（小批量防 422）；失败由调用方用缓存/种子兜底 */
-export async function fetchSkillItems(): Promise<SkillItem[]> {
-  const found = await fetchRepoMeta(SKILL_CATALOG.map(s => s.repo))
+export interface SkillFetchResult { items: SkillItem[]; dataAt: number; date: string }
+/** 拉 raw stars.json 取星数（623 起不直连 GitHub API）；失败由调用方用缓存/种子兜底 */
+export async function fetchSkillItems(force = false): Promise<SkillFetchResult> {
+  const { found, dataAt, date } = await fetchRepoMeta(SKILL_CATALOG.map(s => s.repo), force)
   const items = SKILL_CATALOG.map(s => toItem(s, found.get(s.repo.toLowerCase())))
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), items })) } catch { /* 缓存失败不挡展示 */ }
-  return items
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), dataAt, items })) } catch { /* 缓存失败不挡展示 */ }
+  return { items, dataAt, date }
 }
 
 /** 安装命令（可复制）：原生工具走 skills CLI，提示词产品给克隆+注入说明 */

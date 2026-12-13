@@ -3,7 +3,7 @@ import {
   AI_PRODUCTS, SKILL_CATALOG, SKILL_FUNCS, USAGES, productsInScope, companiesInScope,
   filterSkills, skillPage, seedSkillItems, installCommand, skillModeInScope,
 } from './skillLib'
-import { repoSearchBatches, seedRankItems, RANK_CATALOG } from './githubRank'
+import { seedRankItems, RANK_CATALOG } from './githubRank'
 
 describe('skillLib 622', () => {
   it('29产品四级元数据齐全', () => {
@@ -36,10 +36,8 @@ describe('skillLib 622', () => {
     expect(seedRankItems()).toHaveLength(RANK_CATALOG.length)
     expect(seedRankItems().every(i => i.stars > 0)).toBe(true)
   })
-  it('防422分批每批最多6个', () => {
-    const batches = repoSearchBatches(SKILL_CATALOG.map(s => s.repo))
-    expect(batches.every(b => b.length <= 6)).toBe(true)
-    expect(batches.flat()).toHaveLength(64)
+  it('623 种子 fork 真值不为 0', () => {
+    expect(seedSkillItems().every(i => i.forks > 0)).toBe(true)
   })
   it('安装命令原生与提示词分明', () => {
     const item = seedSkillItems()[0]

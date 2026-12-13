@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { RANK_CATALOG, RANK_CATS, filterRank, rankPage, mergeGh, assetPlat, installSteps, isCacheToday } from './githubRank'
+import { RANK_CATALOG, RANK_CATS, filterRank, rankPage, mergeGh, assetPlat, installSteps, isCacheToday, parseStarsFile, seedRankItems, STARS_URL, groupAssets, assetArch, isMiscAsset } from './githubRank'
 
 describe('githubRank 621', () => {
   it('目录覆盖14类且每类有项目', () => {
@@ -24,6 +24,36 @@ describe('githubRank 621', () => {
     const macOnly = mergeGh(RANK_CATALOG.find(s => s.repo === 'iina/iina')!)
     expect(installSteps(macOnly, 'windows').supported).toBe(false)
     expect(installSteps(macOnly, 'macos').command).toContain('git clone')
+  })
+  it('623 stars.json 解析与 raw 地址（不直连 API）', () => {
+    expect(STARS_URL).toContain('raw.githubusercontent.com')
+    expect(STARS_URL).not.toContain('api.github.com')
+    const f = parseStarsFile({ updatedAt: '2026-12-13T01:23:00Z', date: '2026-12-13', repos: { 'yt-dlp/yt-dlp': { stars: 215104, forks: 19132, language: 'Python', license: 'Unlicense', homepage: '', updatedAt: '', release: null } } })
+    expect(f.repos['yt-dlp/yt-dlp'].forks).toBe(19132)
+    expect(() => parseStarsFile({ repos: {} })).toThrow()
+    expect(() => parseStarsFile(null)).toThrow()
+  })
+  it('623 种子 fork 真值不为 0', () => {
+    expect(seedRankItems().every(i => i.stars > 0 && i.forks > 0)).toBe(true)
+  })
+  it('623 资产按平台分组+校验折叠+架构标注', () => {
+    const a = (name: string) => ({ name, url: 'u', size: 1 })
+    const g = groupAssets([
+      a('app-1.0-win-x64.exe'), a('app-1.0-macos-arm64.dmg'), a('app-1.0-linux-x86_64.AppImage'),
+      a('app-1.0-android.apk'), a('app-1.0-ios.ipa'), a('latest.yml'), a('app.exe.blockmap'),
+      a('SHA256SUMS'), a('app.AppImage.zsync'), a('source.tar.gz'),
+    ])
+    expect(g.byPlat.windows.map(x => x.name)).toEqual(['app-1.0-win-x64.exe'])
+    expect(g.byPlat.macos).toHaveLength(1)
+    expect(g.byPlat.linux).toHaveLength(1)
+    expect(g.byPlat.android).toHaveLength(1)
+    expect(g.byPlat.ios).toHaveLength(1)
+    expect(g.misc.map(x => x.name)).toEqual(['latest.yml', 'app.exe.blockmap', 'SHA256SUMS', 'app.AppImage.zsync', 'source.tar.gz'])
+    expect(assetArch('app-macos-arm64.dmg')).toBe('ARM64')
+    expect(assetArch('app-linux-x86_64.AppImage')).toBe('x86_64')
+    expect(assetArch('app-win-x64.exe')).toBe('x86_64')
+    expect(assetArch('app.dmg')).toBeNull()
+    expect(isMiscAsset('checksums.sha256')).toBe(true)
   })
   it('每日缓存判定', () => {
     const now = new Date('2026-12-13T10:00:00').getTime()

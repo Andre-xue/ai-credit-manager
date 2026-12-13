@@ -5,10 +5,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Star, GitFork, RefreshCw, Copy, Download, ExternalLink, Search, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import {
   RANK_PLATS, RANK_CATS, filterRank, rankPage, fetchRankItems, loadRankCache, isCacheToday,
-  fetchLatestRelease, assetPlat, installSteps, seedRankItems,
-  type RankItem, type RankPlat, type LatestRelease,
+  assetArch, groupAssets, installSteps, seedRankItems, SEED_DATE,
+  type RankItem, type RankPlat,
 } from '../core/githubRank'
 import { openExternal } from '../core/openExternal'
+import { ReadmeView } from './ReadmeView'
+import { fetchReadme, extractDockerCommands } from '../core/readme'
 
 const PLAT_NAME: Record<RankPlat, string> = { windows: 'Windows', macos: 'macOS', linux: 'Linux', android: '安卓', ios: 'iOS', docker: 'Docker' }
 const fmt = (n: number) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
@@ -16,9 +18,9 @@ const fmtSize = (n: number) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` :
 
 export function GithubRankTool({ notify, onBack }: { notify: (m: string) => void; onBack: () => void }) {
   const [items, setItems] = useState<RankItem[]>(() => loadRankCache()?.items ?? seedRankItems())
-  const [updatedAt, setUpdatedAt] = useState<number | null>(() => loadRankCache()?.at ?? null)
+  const [updatedAt, setUpdatedAt] = useState<number | null>(() => loadRankCache()?.dataAt ?? null)
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
+  const [note, setNote] = useState('')
   const [plat, setPlat] = useState<RankPlat | 'all'>('all')
   const [cat, setCat] = useState('全部')
   const [query, setQuery] = useState('')
@@ -28,12 +30,13 @@ export function GithubRankTool({ notify, onBack }: { notify: (m: string) => void
   const refresh = async (force: boolean) => {
     const cache = loadRankCache()
     if (!force && cache && isCacheToday(cache.at)) return
-    setBusy(true); setErr('')
+    setBusy(true); setNote('')
     try {
-      const fresh = await fetchRankItems()
-      setItems(fresh); setUpdatedAt(Date.now())
-    } catch (e) {
-      setErr(`拉取失败：${e instanceof Error ? e.message : String(e)}${cache ? `，显示 ${new Date(cache.at).toLocaleString('zh-CN')} 的缓存数据` : '，显示内置种子数据'}`)
+      const fresh = await fetchRankItems(force)
+      setItems(fresh.items); setUpdatedAt(fresh.dataAt)
+    } catch {
+      // 拉不到不红字吓人：继续显示已有数据，只标注数据日期
+      setNote(cache ? `暂时拉不到最新数据，显示 ${new Date(cache.dataAt).toLocaleDateString('zh-CN')} 的数据` : `暂时拉不到最新数据，显示 ${SEED_DATE} 的内置数据`)
     } finally { setBusy(false) }
   }
   useEffect(() => { void refresh(false) }, []) // 每日自动更新
@@ -50,13 +53,13 @@ export function GithubRankTool({ notify, onBack }: { notify: (m: string) => void
         <button className="btn sm ghost" onClick={onBack}><ArrowLeft size={14} /> 返回</button>
         <h3>开源排行</h3>
         <span className="gr-updated">
-          {busy ? '拉取中…' : updatedAt ? `数据更新于 ${new Date(updatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : '暂无数据'}
+          {busy ? '更新中…' : updatedAt ? `数据更新于 ${new Date(updatedAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}` : `内置数据 ${SEED_DATE}`}
         </span>
         <button className="btn sm" disabled={busy} onClick={() => void refresh(true)}>
           {busy ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} 刷新星数
         </button>
       </div>
-      {err && <div className="gr-err">{err}</div>}
+      {note && <div className="gr-note">{note}</div>}
       <div className="gr-plats" role="tablist" aria-label="平台">
         {RANK_PLATS.map(p => (
           <button key={p.id} role="tab" aria-selected={plat === p.id} className={`gr-tab ${plat === p.id ? 'on' : ''}`}
@@ -73,7 +76,7 @@ export function GithubRankTool({ notify, onBack }: { notify: (m: string) => void
         ))}
       </div>
       {pageItems.length === 0 ? (
-        <div className="gr-empty">{busy ? '正在从 GitHub 拉取排行…' : '没有匹配的项目，换个平台或分类看看。'}</div>
+        <div className="gr-empty">{busy ? '正在更新排行…' : '没有匹配的项目，换个平台或分类看看。'}</div>
       ) : (
         <div className="gr-grid">
           {pageItems.map((it, i) => {
@@ -110,20 +113,31 @@ export function GithubRankTool({ notify, onBack }: { notify: (m: string) => void
 function RankDetail({ item, notify, onBack }: { item: RankItem; notify: (m: string) => void; onBack: () => void }) {
   const [tab, setTab] = useState<'intro' | 'addr'>('intro')
   const [instPlat, setInstPlat] = useState<RankPlat>(item.plats[0] ?? 'macos')
-  const [rel, setRel] = useState<LatestRelease | null | 'loading' | 'error'>('loading')
-  useEffect(() => {
-    let dead = false
-    fetchLatestRelease(item.repo)
-      .then(r => { if (!dead) setRel(r) })
-      .catch(() => { if (!dead) setRel('error') })
-    return () => { dead = true }
-  }, [item.repo])
+  const rel = item.release // stars.json 每日带回，不直连 GitHub API
 
   const copy = async (text: string) => {
     try { await navigator.clipboard.writeText(text); notify('已复制') } catch { notify('复制失败，请长按手动复制') }
   }
   const inst = installSteps(item, instPlat)
   const repoUrl = `https://github.com/${item.repo}`
+  const groups = groupAssets(rel?.assets ?? [])
+  const [dockerCmds, setDockerCmds] = useState<string[] | null>(null)
+  const [dockerErr, setDockerErr] = useState('')
+  useEffect(() => {
+    if (tab !== 'addr' || instPlat !== 'docker' || dockerCmds !== null) return
+    let dead = false
+    void (async () => {
+      for (const lang of ['en', 'zh'] as const) {
+        try {
+          const r = await fetchReadme(item.repo, lang, item.defaultBranch)
+          const cmds = extractDockerCommands(r.text)
+          if (!dead && cmds.length) { setDockerCmds(cmds); return }
+        } catch { /* 换另一种语言再找 */ }
+      }
+      if (!dead) setDockerCmds([])
+    })().catch(e => { if (!dead) setDockerErr(e instanceof Error ? e.message : String(e)) })
+    return () => { dead = true }
+  }, [tab, instPlat, item.repo, item.defaultBranch, dockerCmds])
 
   return (
     <div className="gr-page">
@@ -139,16 +153,16 @@ function RankDetail({ item, notify, onBack }: { item: RankItem; notify: (m: stri
 
       {tab === 'intro' ? (
         <div className="gr-intro">
-          <p className="gr-intro-desc">{item.desc}</p>
           <div className="gr-facts">
             <span><Star size={14} /> Star {item.stars.toLocaleString()}</span>
             <span><GitFork size={14} /> Fork {item.forks.toLocaleString()}</span>
             {item.language && <span>语言 {item.language}</span>}
             {item.license && <span>许可证 {item.license}</span>}
             <span>平台 {item.plats.map(p => PLAT_NAME[p]).join(' / ')}</span>
-            {rel !== 'loading' && rel !== 'error' && rel && <span>最新版 {rel.tag}（{rel.publishedAt.slice(0, 10)}）</span>}
+            {rel && <span>最新版 {rel.tag}（{rel.publishedAt.slice(0, 10)}）</span>}
             {item.updatedAt && <span>最近更新 {item.updatedAt.slice(0, 10)}</span>}
           </div>
+          <ReadmeView repo={item.repo} defaultBranch={item.defaultBranch} fallbackDesc={item.desc} />
         </div>
       ) : (
         <div className="gr-addr">
@@ -158,29 +172,43 @@ function RankDetail({ item, notify, onBack }: { item: RankItem; notify: (m: stri
             {item.homepage && <button className="gr-link" onClick={() => void openExternal(item.homepage)}><ExternalLink size={14} /> {item.homepage}</button>}
           </div>
           <div className="gr-downloads">
-            <b>最新版下载{rel !== 'loading' && rel !== 'error' && rel ? `（${rel.tag}）` : ''}</b>
-            {rel === 'loading' && <span className="gr-note">正在拉取最新 Release…</span>}
-            {rel === 'error' && <span className="gr-note">拉取失败（可能触发 GitHub 限额），点上方 releases 链接直达。</span>}
+            <b>最新版{rel ? ` ${rel.tag}（${rel.publishedAt.slice(0, 10)}）` : ''}</b>
+            {rel === undefined && <span className="gr-note">下载信息随每日数据更新，点上方 releases 链接直达。</span>}
             {rel === null && <span className="gr-note">该项目未发 Release，按下方平台页源码安装。</span>}
-            {rel !== 'loading' && rel !== 'error' && rel && (
-              rel.assets.length === 0
-                ? <span className="gr-note">最新版无安装包附件，点 releases 链接查看。</span>
-                : <div className="gr-assets">{rel.assets.map(a => (
-                  <button key={a.name} className="gr-asset" onClick={() => void openExternal(a.url)}>
-                    <Download size={14} /> {a.name} <em>{assetPlat(a.name) ? PLAT_NAME[assetPlat(a.name)!] : ''} {fmtSize(a.size)}</em>
-                  </button>
-                ))}</div>
-            )}
+            {rel && rel.assets.length === 0 && <span className="gr-note">最新版无安装包附件，点 releases 链接查看。</span>}
           </div>
           <div className="gr-inst-plats" role="tablist" aria-label="安装平台">
             {(Object.keys(PLAT_NAME) as RankPlat[]).map(p => (
               <button key={p} role="tab" aria-selected={instPlat === p}
                 className={`gr-tab ${instPlat === p ? 'on' : ''} ${item.plats.includes(p) ? '' : 'dim'}`}
-                onClick={() => setInstPlat(p)}>{PLAT_NAME[p]}</button>
+                onClick={() => setInstPlat(p)}>{PLAT_NAME[p]}{groups.byPlat[p].length ? ` (${groups.byPlat[p].length})` : ''}</button>
             ))}
           </div>
           <div className="gr-inst">
-            <b>{PLAT_NAME[instPlat]} 安装方法{inst.supported ? '' : '（暂无官方版）'}</b>
+            <b>{PLAT_NAME[instPlat]} 下载与安装{inst.supported ? '' : '（暂无官方版）'}</b>
+            {instPlat !== 'docker' && (
+              groups.byPlat[instPlat].length ? (
+                <div className="gr-assets">{groups.byPlat[instPlat].map(a => (
+                  <button key={a.name} className="gr-asset" onClick={() => void openExternal(a.url)}>
+                    <Download size={14} /> {a.name}
+                    <em>{[PLAT_NAME[instPlat], assetArch(a.name), fmtSize(a.size)].filter(Boolean).join(' · ')}</em>
+                  </button>
+                ))}</div>
+              ) : <span className="gr-note">最新版没有 {PLAT_NAME[instPlat]} 安装包{rel ? '' : '（或未发 Release）'}，按下方方法安装。</span>
+            )}
+            {instPlat === 'docker' && (
+              dockerErr
+                ? <span className="gr-note">README 拉取失败（{dockerErr}），Docker 部署方法见仓库 README。</span>
+                : dockerCmds === null
+                  ? <span className="gr-note">正在从作者 README 提取 Docker 部署命令…</span>
+                  : dockerCmds.length === 0
+                    ? <span className="gr-note">作者 README 未提供 Docker 部署方法（无 docker run / compose 命令），不编造镜像。</span>
+                    : dockerCmds.map(c => (
+                      <div key={c} className="gr-cmd"><code>{c}</code>
+                        <button className="btn sm ghost" onClick={() => void copy(c)}><Copy size={13} /> 复制</button>
+                      </div>
+                    ))
+            )}
             {inst.steps.map(s => <p key={s}>{s}</p>)}
             {inst.command && (
               <div className="gr-cmd"><code>{inst.command}</code>
@@ -188,6 +216,16 @@ function RankDetail({ item, notify, onBack }: { item: RankItem; notify: (m: stri
               </div>
             )}
           </div>
+          {groups.misc.length > 0 && (
+            <details className="gr-misc">
+              <summary>校验 / 其他文件（{groups.misc.length}）</summary>
+              <div className="gr-assets">{groups.misc.map(a => (
+                <button key={a.name} className="gr-asset" onClick={() => void openExternal(a.url)}>
+                  <Download size={14} /> {a.name} <em>{[assetArch(a.name), fmtSize(a.size)].filter(Boolean).join(' · ')}</em>
+                </button>
+              ))}</div>
+            </details>
+          )}
         </div>
       )}
     </div>
