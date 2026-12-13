@@ -43,7 +43,11 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
   }
   useEffect(() => { void refresh(false) }, []) // 每日自动更新
 
-  const scoped = useMemo(() => productsInScope({ region, company, usage }), [region, company, usage])
+  const scoped = useMemo(() => {
+    const base = productsInScope({ region, company, usage })
+    const q = query.trim().toLowerCase()
+    return q ? base.filter(p => p.name.toLowerCase().includes(q) || p.company.toLowerCase().includes(q)) : base
+  }, [region, company, usage, query])
   const companies = useMemo(() => companiesInScope(region), [region])
   const filtered = useMemo(() => filterSkills(items, { region, company, usage, func, productId, query }),
     [items, region, company, usage, func, productId, query])
@@ -62,8 +66,9 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
         <span className="gr-updated">
           {busy ? '更新中…' : updatedAt ? `数据更新于 ${new Date(updatedAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}` : '内置数据'}
         </span>
-        <button className="btn sm" disabled={busy} onClick={() => void refresh(true)}>
-          {busy ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} 刷新星数
+        <SearchToggle value={query} placeholder="搜 Skill / 产品…" label="搜 Skill / 产品" onChange={v => pick(() => setQuery(v))} />
+        <button className="gr-icon-btn" disabled={busy} title="刷新星数" aria-label="刷新星数" onClick={() => void refresh(true)}>
+          {busy ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}
         </button>
       </div>
       {note && <div className="gr-note">{note}</div>}
@@ -104,9 +109,6 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
       </div>
 
       <div className="sk-funcwrap">
-        <div className="sk-row">
-          <SearchToggle value={query} placeholder="搜 Skill…" label="搜 Skill" onChange={v => pick(() => setQuery(v))} />
-        </div>
         <div className="gr-cats" role="tablist" aria-label="功能">
           {(['全部', ...SKILL_FUNCS] as const).map(f => (
             <button key={f} role="tab" aria-selected={func === f} className={`gr-cat ${func === f ? 'on' : ''}`}

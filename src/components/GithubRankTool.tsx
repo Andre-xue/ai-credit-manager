@@ -56,8 +56,9 @@ export function GithubRankTool({ notify, onBack }: { notify: (m: string) => void
         <span className="gr-updated">
           {busy ? '更新中…' : updatedAt ? `数据更新于 ${new Date(updatedAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}` : `内置数据 ${SEED_DATE}`}
         </span>
-        <button className="btn sm" disabled={busy} onClick={() => void refresh(true)}>
-          {busy ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} 刷新星数
+        <SearchToggle value={query} placeholder="搜项目…" label="搜项目" onChange={v => pick(() => setQuery(v))} />
+        <button className="gr-icon-btn" disabled={busy} title="刷新星数" aria-label="刷新星数" onClick={() => void refresh(true)}>
+          {busy ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}
         </button>
       </div>
       {note && <div className="gr-note">{note}</div>}
@@ -66,7 +67,6 @@ export function GithubRankTool({ notify, onBack }: { notify: (m: string) => void
           <button key={p.id} role="tab" aria-selected={plat === p.id} className={`gr-tab ${plat === p.id ? 'on' : ''}`}
             onClick={() => pick(() => setPlat(p.id))}>{p.name}</button>
         ))}
-        <SearchToggle value={query} placeholder="搜项目…" label="搜项目" onChange={v => pick(() => setQuery(v))} />
       </div>
       <div className="gr-cats" role="tablist" aria-label="分类">
         {['全部', ...RANK_CATS].map(c => (

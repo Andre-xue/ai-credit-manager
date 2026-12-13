@@ -2350,6 +2350,28 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
       ))}
     </>
   )
+  // 632 手机选择模型分类：只七项（免费/通用/文字/视图/生图/视频/外接），
+  // 嵌入/重排序/本地不在此面板显示；两行等宽网格（4+3），桌面弹窗不变
+  const PHONE_CATS: Array<{ cat: ModelCategory; label: string }> = [
+    { cat: '免费模型', label: '免费' }, { cat: '通用型', label: '通用' },
+    { cat: '文本（文字）型', label: '文字' }, { cat: '文本（视图）型', label: '视图' },
+    { cat: '生图型', label: '生图' }, { cat: '视频型', label: '视频' },
+    { cat: '外接型', label: '外接' },
+  ]
+  const phoneCategoryChips = (
+    <>
+      {PHONE_CATS.map(({ cat: c, label }) => (
+        <button key={c} className={`ai-pop-cat ${c === category ? 'active' : ''}`}
+          onClick={() => {
+            setCategory(c)
+            const list = allOptions.filter(o => o.category === c)
+            if (list.length && !list.some(o => o.key === model)) { setModel(list[0].key); saveModel(list[0].key) }
+          }}>
+          <span>{t(label)}</span>
+        </button>
+      ))}
+    </>
+  )
   // 免费模型：选中即测活，结果以通知反馈（v0.1.496 起第三段只展示模型名，列表内不再打标）
   const toFreeAiOption = (o: (typeof allOptions)[number]): FreeAiOption => ({
     key: o.key, label: o.label,
@@ -2977,7 +2999,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         <span className="ai-model-sheet-sub">{t('类型 / 平台 / 模型 / 推理都在这里选')}</span>
         <button className="ai-pop-icon-btn" title={t('关闭')} onClick={() => setModelOpen(false)}><X size={16} /></button>
       </div>
-      <div className="ai-model-pop-cats">{categoryChips}</div>
+      <div className="ai-model-pop-cats phone-cats">{phoneCategoryChips}</div>
       <div className="ai-model-pop-searchrow">{searchControl}{reasoningSeg}</div>
       {suggestDropdown}
       <div className="ai-model-sheet-body">
