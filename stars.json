@@ -1,10 +1,10 @@
 {
- "updatedAt": "2026-12-13T10:25:03.789Z",
+ "updatedAt": "2026-12-13T10:32:46.220Z",
  "date": "2026-12-13",
  "repos": {
   "addyosmani/agent-skills": {
-   "stars": 124447,
-   "forks": 12966,
+   "stars": 124448,
+   "forks": 12967,
    "language": "JavaScript",
    "license": "MIT",
    "homepage": "https://skills.addy.ie",
@@ -21,7 +21,7 @@
    "defaultBranch": "main"
   },
   "adguardteam/adguardhome": {
-   "stars": 39272,
+   "stars": 39273,
    "forks": 2671,
    "language": "TypeScript",
    "license": "GPL-3.0",
@@ -424,7 +424,7 @@
    }
   },
   "alchaincyf/huashu-design": {
-   "stars": 32187,
+   "stars": 32188,
    "forks": 3360,
    "language": "HTML",
    "license": "MIT",
@@ -460,7 +460,7 @@
    "defaultBranch": "main"
   },
   "alibaba/open-code-review": {
-   "stars": 59334,
+   "stars": 59335,
    "forks": 4697,
    "language": "Go",
    "license": "Apache-2.0",
@@ -496,7 +496,7 @@
    "defaultBranch": "master"
   },
   "appflowy-io/appflowy": {
-   "stars": 80348,
+   "stars": 80347,
    "forks": 6477,
    "language": "Dart",
    "license": "AGPL-3.0",
@@ -865,7 +865,7 @@
    }
   },
   "blader/humanizer": {
-   "stars": 80082,
+   "stars": 80086,
    "forks": 6350,
    "language": "Python",
    "license": "MIT",
@@ -1040,7 +1040,7 @@
    }
   },
   "brave/brave-browser": {
-   "stars": 24457,
+   "stars": 24458,
    "forks": 3315,
    "language": "",
    "license": "MPL-2.0",
@@ -1215,7 +1215,7 @@
    "defaultBranch": "main"
   },
   "caddyserver/caddy": {
-   "stars": 80145,
+   "stars": 80146,
    "forks": 5426,
    "language": "Go",
    "license": "Apache-2.0",
@@ -1390,7 +1390,7 @@
    "defaultBranch": "main"
   },
   "cathrynlavery/diagram-design": {
-   "stars": 81806,
+   "stars": 81807,
    "forks": 5640,
    "language": "HTML",
    "license": "MIT",
@@ -1414,7 +1414,7 @@
    }
   },
   "citrolabs/ego-lite": {
-   "stars": 27635,
+   "stars": 27637,
    "forks": 1550,
    "language": "JavaScript",
    "license": "MIT",
@@ -1474,7 +1474,7 @@
   },
   "composiohq/awesome-claude-skills": {
    "stars": 81559,
-   "forks": 10275,
+   "forks": 10276,
    "language": "Python",
    "license": "",
    "homepage": "",
@@ -1482,7 +1482,7 @@
    "defaultBranch": "master"
   },
   "coreyhaines31/marketingskills": {
-   "stars": 66030,
+   "stars": 66033,
    "forks": 9842,
    "language": "JavaScript",
    "license": "MIT",
@@ -1591,7 +1591,7 @@
    "defaultBranch": "main"
   },
   "davila7/claude-code-templates": {
-   "stars": 34978,
+   "stars": 34979,
    "forks": 4366,
    "language": "Python",
    "license": "MIT",
@@ -1600,8 +1600,8 @@
    "defaultBranch": "main"
   },
   "dietrichgebert/ponytail": {
-   "stars": 211100,
-   "forks": 12607,
+   "stars": 211109,
+   "forks": 12609,
    "language": "JavaScript",
    "license": "MIT",
    "homepage": "https://ponytail.dev",
@@ -1619,8 +1619,8 @@
    "release": null
   },
   "el4cteo/blender-skills": {
-   "stars": 5818,
-   "forks": 554,
+   "stars": 5817,
+   "forks": 555,
    "language": "Python",
    "license": "MIT",
    "homepage": "",
@@ -1628,7 +1628,7 @@
    "defaultBranch": "main"
   },
   "emilkowalski/skills": {
-   "stars": 65052,
+   "stars": 65053,
    "forks": 3921,
    "language": "Markdown",
    "license": "MIT",
@@ -1688,7 +1688,7 @@
    }
   },
   "excalidraw/excalidraw": {
-   "stars": 137339,
+   "stars": 137340,
    "forks": 16581,
    "language": "TypeScript",
    "license": "MIT",
@@ -1703,8 +1703,8 @@
    }
   },
   "ffmpeg/ffmpeg": {
-   "stars": 69349,
-   "forks": 14968,
+   "stars": 69350,
+   "forks": 14967,
    "language": "C",
    "license": "NOASSERTION",
    "homepage": "https://ffmpeg.org/",
@@ -1824,7 +1824,7 @@
    "language": "TypeScript",
    "license": "MPL-2.0",
    "homepage": "https://floorp.app",
-   "updatedAt": "2026-12-13T10:07:50Z",
+   "updatedAt": "2026-12-13T10:25:52Z",
    "defaultBranch": "main",
    "release": {
     "tag": "v12.21.5",
@@ -1920,7 +1920,7 @@
    "language": "TypeScript",
    "license": "MIT",
    "homepage": "",
-   "updatedAt": "2026-12-13T10:22:28Z",
+   "updatedAt": "2026-12-13T10:32:33Z",
    "defaultBranch": "main"
   },
   "geekjourneyx/md2wechat-skill": {
@@ -1954,7 +1954,7 @@
    }
   },
   "github/awesome-copilot": {
-   "stars": 42087,
+   "stars": 42088,
    "forks": 5564,
    "language": "JavaScript",
    "license": "MIT",
@@ -1973,7 +1973,7 @@
    "release": null
   },
   "godotengine/godot": {
-   "stars": 122043,
+   "stars": 122044,
    "forks": 27916,
    "language": "C++",
    "license": "MIT",
@@ -2148,7 +2148,7 @@
    "defaultBranch": "main"
   },
   "gorhill/ublock": {
-   "stars": 70194,
+   "stars": 70195,
    "forks": 4484,
    "language": "JavaScript",
    "license": "GPL-3.0",
@@ -2495,12 +2495,12 @@
    "defaultBranch": "main"
   },
   "heygen-com/hyperframes": {
-   "stars": 100939,
-   "forks": 9612,
+   "stars": 100959,
+   "forks": 9613,
    "language": "TypeScript",
    "license": "Apache-2.0",
    "homepage": "https://hyperframes.studio",
-   "updatedAt": "2026-12-13T10:19:36Z",
+   "updatedAt": "2026-12-13T10:31:28Z",
    "defaultBranch": "main"
   },
   "hoppscotch/hoppscotch": {
@@ -2519,7 +2519,7 @@
    }
   },
   "iart-ai/motion-skills": {
-   "stars": 3012,
+   "stars": 3013,
    "forks": 348,
    "language": "JavaScript",
    "license": "MIT",
@@ -2559,7 +2559,7 @@
   },
   "immich-app/immich": {
    "stars": 121315,
-   "forks": 7851,
+   "forks": 7852,
    "language": "TypeScript",
    "license": "AGPL-3.0",
    "homepage": "https://immich.app",
@@ -2668,7 +2668,7 @@
   },
   "jesseduffield/lazygit": {
    "stars": 84479,
-   "forks": 3263,
+   "forks": 3262,
    "language": "Go",
    "license": "MIT",
    "homepage": "",
@@ -2762,7 +2762,7 @@
    "defaultBranch": "main"
   },
   "junkfood02/seal": {
-   "stars": 31571,
+   "stars": 31572,
    "forks": 1658,
    "language": "Kotlin",
    "license": "GPL-3.0",
@@ -2997,7 +2997,7 @@
    "defaultBranch": "main"
   },
   "komako-workshop/stringers": {
-   "stars": 1077,
+   "stars": 1078,
    "forks": 89,
    "language": "Python",
    "license": "MIT",
@@ -3168,12 +3168,12 @@
    }
   },
   "leonxlnx/taste-skill": {
-   "stars": 128825,
+   "stars": 128826,
    "forks": 8737,
    "language": "JavaScript",
    "license": "MIT",
    "homepage": "https://tasteskill.dev",
-   "updatedAt": "2026-12-13T10:15:27Z",
+   "updatedAt": "2026-12-13T10:31:37Z",
    "defaultBranch": "main"
   },
   "libreoffice/core": {
@@ -3192,7 +3192,7 @@
    "language": "TypeScript",
    "license": "NOASSERTION",
    "homepage": "https://lobehub.com",
-   "updatedAt": "2026-12-13T10:21:34Z",
+   "updatedAt": "2026-12-13T10:29:55Z",
    "defaultBranch": "canary",
    "release": {
     "tag": "v2.3.9",
@@ -3744,7 +3744,7 @@
   },
   "metacubex/mihomo": {
    "stars": 36592,
-   "forks": 4923,
+   "forks": 4924,
    "language": "Python",
    "license": "MIT",
    "homepage": "https://wiki.metacubex.one",
@@ -3975,7 +3975,7 @@
    }
   },
   "mifi/lossless-cut": {
-   "stars": 47014,
+   "stars": 47015,
    "forks": 2432,
    "language": "TypeScript",
    "license": "GPL-2.0",
@@ -4338,7 +4338,7 @@
    "language": "Go",
    "license": "MIT",
    "homepage": "https://localai.io",
-   "updatedAt": "2026-12-13T10:16:17Z",
+   "updatedAt": "2026-12-13T10:30:55Z",
    "defaultBranch": "master",
    "release": {
     "tag": "v5.2.0",
@@ -4650,7 +4650,7 @@
   },
   "neovim/neovim": {
    "stars": 104326,
-   "forks": 7358,
+   "forks": 7357,
    "language": "Vim Script",
    "license": "NOASSERTION",
    "homepage": "https://neovim.io",
@@ -4730,7 +4730,7 @@
    }
   },
   "nowork-studio/notfair-plugin": {
-   "stars": 4400,
+   "stars": 4401,
    "forks": 552,
    "language": "",
    "license": "MIT",
@@ -4748,8 +4748,8 @@
    "defaultBranch": "main"
   },
   "obra/superpowers": {
-   "stars": 337035,
-   "forks": 30085,
+   "stars": 337037,
+   "forks": 30086,
    "language": "Shell",
    "license": "MIT",
    "homepage": "",
@@ -5296,7 +5296,7 @@
    "language": "Shell",
    "license": "MIT",
    "homepage": "https://planningwithfiles.tech/",
-   "updatedAt": "2026-12-12T10:24:09Z",
+   "updatedAt": "2026-12-13T10:26:35Z",
    "defaultBranch": "master"
   },
   "outline/outline": {
@@ -5392,7 +5392,7 @@
   },
   "parcadei/continuous-claude-v3": {
    "stars": 3960,
-   "forks": 306,
+   "forks": 307,
    "language": "Python",
    "license": "MIT",
    "homepage": "",
@@ -5400,7 +5400,7 @@
    "defaultBranch": "main"
   },
   "pbakaus/impeccable": {
-   "stars": 125925,
+   "stars": 125927,
    "forks": 7671,
    "language": "Rust",
    "license": "Apache-2.0",
@@ -6383,7 +6383,7 @@
    }
   },
   "syncthing/syncthing": {
-   "stars": 91648,
+   "stars": 91649,
    "forks": 5667,
    "language": "Go",
    "license": "MPL-2.0",
@@ -6786,7 +6786,7 @@
    }
   },
   "triliumnext/trilium": {
-   "stars": 39444,
+   "stars": 39445,
    "forks": 2677,
    "language": "TypeScript",
    "license": "AGPL-3.0",
@@ -6907,7 +6907,7 @@
    }
   },
   "tt-a1i/archify": {
-   "stars": 109234,
+   "stars": 109236,
    "forks": 7534,
    "language": "JavaScript",
    "license": "Apache-2.0",
@@ -7016,7 +7016,7 @@
    }
   },
   "upscayl/upscayl": {
-   "stars": 54267,
+   "stars": 54268,
    "forks": 2908,
    "language": "TypeScript",
    "license": "AGPL-3.0",
@@ -7102,7 +7102,7 @@
    }
   },
   "usebruno/bruno": {
-   "stars": 48860,
+   "stars": 48861,
    "forks": 3250,
    "language": "JavaScript",
    "license": "MIT",
@@ -7263,7 +7263,7 @@
    }
   },
   "ventoy/ventoy": {
-   "stars": 81851,
+   "stars": 81852,
    "forks": 5131,
    "language": "C",
    "license": "GPL-3.0",
@@ -7309,7 +7309,7 @@
    "release": null
   },
   "vincentwei1021/video-shotcraft": {
-   "stars": 26772,
+   "stars": 26773,
    "forks": 2407,
    "language": "TypeScript",
    "license": "Apache-2.0",
@@ -7318,7 +7318,7 @@
    "defaultBranch": "main"
   },
   "virgiliojr94/book-to-skill": {
-   "stars": 40277,
+   "stars": 40278,
    "forks": 4317,
    "language": "Python",
    "license": "MIT",
@@ -7505,8 +7505,8 @@
    }
   },
   "zen-browser/desktop": {
-   "stars": 46307,
-   "forks": 2091,
+   "stars": 46308,
+   "forks": 2092,
    "language": "C++",
    "license": "MPL-2.0",
    "homepage": "https://zen-browser.app",
