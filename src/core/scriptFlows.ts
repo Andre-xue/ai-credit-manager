@@ -37,6 +37,8 @@ rawFiles?: string
 rawSettings?: string
 /** 确认门是否展开（取消确认后收起，流程停在清单可重新打开） */
 confirmOpen?: boolean
+/** v0.1.627：完成卡已被用户关闭——持久记住不再显示，新流程（新 id）才出现 */
+dismissed?: boolean
 createdAt: number
 updatedAt: number
 }
@@ -63,6 +65,16 @@ return []
 
 export function saveUninstallFlows(flows: readonly UninstallFlow[]): void {
 writeLocalStore('agents-flows', JSON.stringify(flows.slice(0, 20)))
+}
+
+/** 工作台流程卡可见清单（v0.1.627）：已取消、已关闭的完成卡不再常驻显示 */
+export function visibleUninstallFlows(flows: readonly UninstallFlow[]): UninstallFlow[] {
+return flows.filter(f => f.phase !== 'cancelled' && !f.dismissed)
+}
+
+/** 关闭完成卡：只对 done 生效，标记 dismissed 持久化（新流程新 id 不受影响） */
+export function dismissUninstallFlow(flows: readonly UninstallFlow[], flowId: string, now: number): UninstallFlow[] {
+return flows.map(f => (f.id === flowId && f.phase === 'done' ? { ...f, dismissed: true, updatedAt: now } : f))
 }
 
 const STRUCTURED_RULE = [

@@ -164,6 +164,7 @@ export function grayQuotaText(def: AgentDef): string {
   if (def.id === 'antigravity') return '官方未开放查询 · 以 Antigravity App 内显示为准'
   if (def.id === 'codex-desktop') return '官方未开放查询 · 以 Codex App 内显示为准'
   if (def.id === 'deveco') return '免费额度官方未开放查询 · 以 DevEco 官方为准（下方为本机已用统计）'
+  if (def.id === 'kimi-code') return 'Plus 周额度官方未开放查询 · 以 Kimi 内显示为准（免费档无额度）'
   return `官方未开放查询 · 以 ${def.name} 内显示为准`
 }
 

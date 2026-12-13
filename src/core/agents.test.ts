@@ -77,6 +77,21 @@ describe('可用性判定', () => {
     const s2 = settings({ enabled: { pi: true }, bindings: { pi: { kind: 'free' } } })
     expect(agentAvailability(pi, det('pi'), s2, []).state).toBe('ready')
   })
+  it('627 Kimi Code 自身登录：未绑定明示 Plus/免费档无额度，选 self 即 ready 且不注入 Key', () => {
+    const kimi = agentDef('kimi-code')!
+    expect(kimi.selfLogin).toBe(true)
+    expect(kimi.loginCommandNative).toBe('kimi login')
+    expect(kimi.qualification).toContain('免费档无')
+    const s = settings({ enabled: { 'kimi-code': true } })
+    const blocked = agentAvailability(kimi, det('kimi-code'), s, [])
+    expect(blocked.state).toBe('blocked')
+    expect(blocked.reason).toContain('Plus 周额度')
+    const s2 = settings({ enabled: { 'kimi-code': true }, bindings: { 'kimi-code': { kind: 'self' } } })
+    const ready = agentAvailability(kimi, det('kimi-code'), s2, [])
+    expect(ready.state).toBe('ready')
+    expect(ready.reason).toContain('不注入 Key')
+    expect(buildShellEnv({ kind: 'self' }, undefined, undefined)).toEqual({})
+  })
   it('账号型启用即 ready（v0.1.517：DSH 改走官方 API 路线，不再写免 Key）', () => {
     const s = settings({ enabled: { dsh: true } })
     const r = agentAvailability(dsh, det('dsh'), s, [])

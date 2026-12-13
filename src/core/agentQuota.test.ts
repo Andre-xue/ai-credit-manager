@@ -103,6 +103,8 @@ describe('额度视图模型（卡片与选择器共用）', () => {
     const v = entryQuotaView(agy, entry, [], {}, NOW)
     expect(v).toEqual({ kind: 'unknown', text: '官方未开放查询 · 以 Antigravity App 内显示为准' })
     expect(grayQuotaText(codex)).toBe('官方未开放查询 · 以 Codex App 内显示为准')
+    // 627 Kimi Code 自身登录：Plus 周额度灰字，免费档无额度明示
+    expect(grayQuotaText(agentDef('kimi-code')!)).toBe('Plus 周额度官方未开放查询 · 以 Kimi 内显示为准（免费档无额度）')
   })
 
   it('缓存新鲜 → 进度条视图；过期 → 回落灰字', () => {

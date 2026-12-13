@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   advanceUninstallFlow, buildUninstallScanPrompts, buildUninstallTrashPrompt,
-  extractUninstallChecklist, uninstallFlowSteps, type UninstallFlow,
+  extractUninstallChecklist, uninstallFlowSteps, visibleUninstallFlows, dismissUninstallFlow, type UninstallFlow,
 } from './scriptFlows'
 
 const flow = (patch: Partial<UninstallFlow> = {}): UninstallFlow => ({
@@ -99,5 +99,17 @@ describe('scriptFlows（v0.1.589 卸载流程）', () => {
       't-trash': { status: 'done', output: [] },
     })
     expect(done.every(s => s.state === 'done')).toBe(true)
+  })
+
+  it('v0.1.627 完成卡关闭后不再显示，新流程仍出现；未完成不可关', () => {
+    const doneFlow = flow({ id: 'flow-done', appName: '汽水音乐', phase: 'done', trashTaskId: 't-trash' })
+    const running = flow({ id: 'flow-new', appName: '新应用', phase: 'scanning' })
+    const after = dismissUninstallFlow([doneFlow, running], 'flow-done', 99)
+    expect(after[0].dismissed).toBe(true)
+    expect(visibleUninstallFlows(after).map(f => f.id)).toEqual(['flow-new'])
+    // 未完成流程点关闭不生效（防误关进行中的流程）
+    const untouched = dismissUninstallFlow([running], 'flow-new', 99)
+    expect(untouched[0].dismissed).toBeUndefined()
+    expect(visibleUninstallFlows([flow({ phase: 'cancelled' })])).toEqual([])
   })
 })

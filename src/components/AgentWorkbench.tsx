@@ -60,7 +60,7 @@ import type { QuotaSnapshot } from '../core/types'
 import { loadProbeStore } from '../core/probeCenter'
 import { onLocalStoreHydrated } from '../core/localStore'
 import {
-  formatBytes, formatDuration, mergeVaultUsage, splitVaultUsage, loadPruneLog, savePruneLog,
+  formatBytes, formatDuration, mergeVaultUsage, splitVaultUsage, loadPruneLog, savePruneLog, planVaultPurge,
   type VaultEntry, type VaultPruneLog,
 } from '../core/agentVault'
 import { isDesktopApp } from '../core/openExternal'
@@ -89,7 +89,7 @@ import {
 } from '../core/scriptTemplates'
 import {
   UNINSTALL_FLOW_TEMPLATE, advanceUninstallFlow, buildUninstallScanPrompts, buildUninstallTrashPrompt,
-  loadUninstallFlows, saveUninstallFlows, uninstallFlowSteps,
+  loadUninstallFlows, saveUninstallFlows, uninstallFlowSteps, visibleUninstallFlows, dismissUninstallFlow,
   type FlowChecklistGroup, type UninstallFlow,
 } from '../core/scriptFlows'
 
@@ -190,6 +190,9 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
   const [vaultStats, setVaultStats] = useState<VaultStatsResult>(initialCache.vaultStats)
   const [pruneLog, setPruneLog] = useState<VaultPruneLog | null>(() => loadPruneLog())
   const [cleanConfirmId, setCleanConfirmId] = useState<string | null>(null)
+  // v0.1.627：一键删除全部备份确认弹窗 + 执行中态
+  const [vaultPurgeOpen, setVaultPurgeOpen] = useState(false)
+  const [vaultPurgeBusy, setVaultPurgeBusy] = useState(false)
   const [vaultEntriesExpanded, setVaultEntriesExpanded] = useState(false)
   const [accountStatus, setAccountStatus] = useState<Record<string, AgentAccountStatus>>(initialCache.accountStatus)
   const [detectPending, setDetectPending] = useState(() => desktop && !isAgentDetectFresh(initialCache.fullDetectAt, Date.now()))
@@ -2382,6 +2385,30 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
     ...(!summary.totalCostYuan ? ['魔方记账金额暂无数据'] : []),
   ]
   const runningCount = tasks.filter(t => t.status === 'running').length
+  // v0.1.627：一键删除全部备份计划（运行中/排队/待放行任务的备份受保护跳过）
+  const vaultPurgePlan = planVaultPurge(
+    vaultEntries, vaultStats.baselines,
+    new Set(tasks.filter(t => ['queued', 'queued-heavy', 'running', 'waiting-approval', 'waiting-relay'].includes(t.status)).map(t => t.id)),
+  )
+  const runVaultPurge = async () => {
+    if (vaultPurgeBusy) return
+    setVaultPurgeBusy(true)
+    try {
+      let removed = 0
+      if (vaultPurgePlan.entryIds.length) removed += await agentVaultDeleteEntries(vaultPurgePlan.entryIds)
+      let freed = 0
+      for (const taskId of vaultPurgePlan.baselineTaskIds) {
+        freed += await agentVaultDeleteBaseline(taskId).catch(() => 0)
+      }
+      setVaultPurgeOpen(false)
+      notify(`已删除全部备份：版本记录 ${removed} 条、基线镜像 ${vaultPurgePlan.baselineCount} 个，预计释放 ${formatBytes(vaultPurgePlan.bytes)}${freed ? `（基线实测释放 ${formatBytes(freed)}）` : ''}${vaultPurgePlan.protectedEntries + vaultPurgePlan.protectedBaselines > 0 ? '；运行中任务的备份已保护保留' : ''}`)
+      void refreshVault()
+    } catch (e) {
+      notify(`删除备份失败：${e instanceof Error ? e.message : String(e)}`, 'err')
+    } finally {
+      setVaultPurgeBusy(false)
+    }
+  }
   const taskGroupCounts = useMemo(() => {
     const counts = { all: tasks.length, running: 0, pending: 0, completed: 0 }
     for (const t of tasks) counts[taskBoardGroup(t.status)]++
@@ -2497,7 +2524,14 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
         <div className="aw-card">
           <div className="aw-card-head">
             <span>备份条目（仅本机 ~/.ai-credit-manager/agent-vault/，保留 {settings.vault.retentionDays} 天 / 上限 {settings.vault.capGB}GB，超限自动清最旧）</span>
-            <button className="btn sm" onClick={() => void refreshVault()}>刷新</button>
+            <span>
+              <button
+                className="btn sm"
+                disabled={vaultPurgePlan.entryCount + vaultPurgePlan.baselineCount === 0}
+                onClick={() => setVaultPurgeOpen(true)}
+              ><Trash2 size={13} /> 删除全部备份</button>{' '}
+              <button className="btn sm" onClick={() => void refreshVault()}>刷新</button>
+            </span>
           </div>
           {(() => {
             const capBytes = settings.vault.capGB * 1024 * 1024 * 1024
@@ -2578,6 +2612,26 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
             <button className="btn sm ghost" onClick={() => setVaultEntriesExpanded(v => !v)}>
               {vaultEntriesExpanded ? '收起' : `展开全部 ${vaultEntries.length} 条`}
             </button>
+          )}
+          {vaultPurgeOpen && (
+            <div className="aw-modal-backdrop" onClick={() => { if (!vaultPurgeBusy) setVaultPurgeOpen(false) }}>
+              <div className="aw-modal" role="dialog" aria-label="删除全部备份确认" onClick={e => e.stopPropagation()}>
+                <h4>删除全部备份？</h4>
+                <p className="aw-modal-text">
+                  将删除版本记录 <b>{vaultPurgePlan.entryCount} 条</b>、基线镜像 <b>{vaultPurgePlan.baselineCount} 个</b>，
+                  共约 <b>{formatBytes(vaultPurgePlan.bytes)}</b>。删除后这些文件的上一版<b>不可还原</b>，请确认不再需要。
+                  {vaultPurgePlan.protectedEntries + vaultPurgePlan.protectedBaselines > 0 && (
+                    <>运行中/排队任务的备份受保护，本次跳过（版本记录 {vaultPurgePlan.protectedEntries} 条、基线 {vaultPurgePlan.protectedBaselines} 个），任务结束后可再删。</>
+                  )}
+                </p>
+                <div className="aw-modal-actions">
+                  <button className="btn" disabled={vaultPurgeBusy} onClick={() => setVaultPurgeOpen(false)}>取消</button>
+                  <button className="btn primary" disabled={vaultPurgeBusy} onClick={() => void runVaultPurge()}>
+                    {vaultPurgeBusy ? '删除中…' : '确认删除全部'}
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
         </div>
       )}
@@ -3086,7 +3140,7 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
             />
           )}
 
-          {flows.filter(f => f.phase !== 'cancelled').slice(0, 3).map(flow => {
+          {visibleUninstallFlows(flows).slice(0, 3).map(flow => {
             const snapshots = flowTaskSnapshots()
             const steps = uninstallFlowSteps(flow, snapshots)
             const trashTask = flow.trashTaskId ? tasks.find(t => t.id === flow.trashTaskId) : undefined
@@ -3100,8 +3154,10 @@ export function AgentWorkbench({ accounts, quotas, sessionPwd, notify, onUnlocke
                     {flow.phase === 'scanning' ? '并行查询中' : flow.phase === 'awaiting-confirm' ? '等你确认清单'
                       : flow.phase === 'trashing' ? '移到废纸篓中' : flow.phase === 'done' ? '已完成' : '已停住'}
                   </span>
-                  {flow.phase !== 'done' && (
+                  {flow.phase !== 'done' ? (
                     <button className="btn sm ghost" onClick={() => cancelFlow(flow)}>取消流程</button>
+                  ) : (
+                    <button className="btn sm ghost" title="关闭这张完成卡（记住已关闭，不再显示）" onClick={() => setFlows(prev => dismissUninstallFlow(prev, flow.id, Date.now()))}>关闭</button>
                   )}
                 </div>
                 <div className="aw-flow-steps">

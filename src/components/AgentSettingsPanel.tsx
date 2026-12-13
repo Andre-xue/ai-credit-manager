@@ -681,7 +681,7 @@ export function AgentSettingsPanel({ settings, onChange, accounts, quotas, detec
                       {/* v0.1.580：Claude Code 只认 Anthropic 协议，免费路线不给选（旧存档选过则置灰明示不可用） */}
                       {!def.anthropicOnly && <option value="free">免费路线（自动）</option>}
                       {def.anthropicOnly && settings.bindings[def.id]?.kind === 'free' && <option value="free" disabled>免费路线（Claude Code 不可用）</option>}
-                      {def.selfLogin && <option value="self">使用自身登录（如订阅账号）</option>}
+                      {def.selfLogin && <option value="self">{def.id === 'kimi-code' ? '使用自身登录（Plus 周额度）' : '使用自身登录（如订阅账号）'}</option>}
                       {boundInvalid && (
                         <option value={`account:${boundInvalid.id}`} disabled>
                           {bindableAccountLabel(boundInvalid, accounts)}（不可用：{accountBindBlockReason(def, boundInvalid)}）

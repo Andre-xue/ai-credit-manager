@@ -108,6 +108,43 @@ export function splitVaultUsage(rows: VaultTaskUsage[]): { visibleRows: VaultTas
   return { visibleRows, zeroCount: rows.length - visibleRows.length }
 }
 
+/** 一键删除全部备份的计划（v0.1.627）：版本条目 + 基线镜像全删，
+ *  但运行中/排队/待放行任务的备份受保护跳过（删了运行中任务就没法还原/收尾 diff）。
+ *  bytes 为预计释放（条目 size + 基线占用）；protected* 为被保护跳过的计数。 */
+export interface VaultPurgePlan {
+  entryIds: string[]
+  baselineTaskIds: string[]
+  entryCount: number
+  baselineCount: number
+  bytes: number
+  protectedEntries: number
+  protectedBaselines: number
+}
+
+export function planVaultPurge(
+  entries: readonly VaultEntry[],
+  baselines: readonly VaultBaselineInfo[],
+  activeTaskIds: ReadonlySet<string>,
+): VaultPurgePlan {
+  const plan: VaultPurgePlan = {
+    entryIds: [], baselineTaskIds: [], entryCount: 0, baselineCount: 0,
+    bytes: 0, protectedEntries: 0, protectedBaselines: 0,
+  }
+  for (const e of entries) {
+    if (activeTaskIds.has(e.taskId)) { plan.protectedEntries++; continue }
+    plan.entryIds.push(e.id)
+    plan.entryCount++
+    plan.bytes += e.size || 0
+  }
+  for (const b of baselines) {
+    if (activeTaskIds.has(b.taskId)) { plan.protectedBaselines++; continue }
+    plan.baselineTaskIds.push(b.taskId)
+    plan.baselineCount++
+    plan.bytes += b.baselineBytes || 0
+  }
+  return plan
+}
+
 /**
  * APFS 克隆复制的回落判定（与 Rust vault_copy_file 同一口径，命令结果可注入便于单测）：
  * 只有 macOS 才尝试克隆（cp -c）；克隆成功记 cloned，其余一律回落普通复制记 copied。

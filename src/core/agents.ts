@@ -351,7 +351,8 @@ export const AGENT_REGISTRY: AgentDef[] = [
     id: 'kimi-code', name: 'Kimi Code', kind: 'shell', dispatch: 'cli',
     appNames: [], bundleIds: [], cliNames: ['kimi'], selfLogin: true,
     loginCommandNative: 'kimi login',
-    loginGuide: '在终端运行 kimi login，按提示打开链接、用 Kimi 账号登录并输入验证码授权（或运行 kimi 后输入 /login 选 Kimi Code OAuth）；完成后回到这里派活即可',
+    qualification: '自身登录走 Plus 周额度；免费档无 Kimi Code 额度，登了也派不了活',
+    loginGuide: '在终端运行 kimi login，按提示打开链接、用 Kimi 账号登录并输入验证码授权（或运行 kimi 后输入 /login 选 Kimi Code OAuth）；完成后回到这里派活即可。注意：自身登录消耗 Plus 周额度，免费档无额度；额度剩余以 Kimi 内显示为准，魔方不注入 Key、不经手账号密码',
     installPlan: { type: 'script', url: 'https://code.kimi.com/kimi-code/install.sh' },
     installHint: '官方脚本：curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash（免 Node）；或 npm install -g @moonshot-ai/kimi-code（需 Node 22.19+）',
   },
@@ -1168,6 +1169,9 @@ export function agentAvailability(
     if (def.id === 'claude-code') {
       return { state: 'blocked', reason: '免费档不含：请在设置里绑定 Anthropic 账户，或选「使用自身登录」（需 Pro 订阅）' }
     }
+    if (def.id === 'kimi-code') {
+      return { state: 'blocked', reason: '尚未绑定 Key：请在设置里绑定账户，或选「使用自身登录（Plus 周额度）」（免费档无额度）' }
+    }
     return { state: 'blocked', reason: '尚未绑定 Key：请在设置里绑定账户、选免费路线或使用自身登录' }
   }
   // v0.1.580：Claude Code 只认 Anthropic 协议，免费路线（Zen 免费模型
@@ -1184,7 +1188,7 @@ export function agentAvailability(
     const blockReason = accountBindBlockReason(def, acct)
     if (blockReason) return { state: 'blocked', reason: `绑定的账户不可用：${blockReason}，请重新绑定` }
   }
-  return { state: 'ready', reason: binding.kind === 'free' ? '免费路线（自动）' : binding.kind === 'self' ? '使用自身登录' : '已绑定账户' }
+  return { state: 'ready', reason: binding.kind === 'free' ? '免费路线（自动）' : binding.kind === 'self' ? (def.id === 'kimi-code' ? '使用自身登录（Plus 周额度，不注入 Key）' : '使用自身登录') : '已绑定账户' }
 }
 
 // ---------------- 额度护栏（纯函数） ----------------

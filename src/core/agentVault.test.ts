@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   selectPruneVictims, vaultTotals, formatBytes, mergeVaultUsage, splitVaultUsage,
-  shouldAttemptClone, apfsCopyOutcome, type VaultEntry, type VaultBaselineInfo,
+  shouldAttemptClone, apfsCopyOutcome, planVaultPurge, type VaultEntry, type VaultBaselineInfo,
 } from './agentVault'
 
 const E = (id: string, createdAt: number, size: number): VaultEntry => ({
@@ -86,5 +86,32 @@ describe('APFS 克隆复制回落判定（与 Rust vault_copy_file 同口径）'
     expect(apfsCopyOutcome(true, false)).toBe('copied')
     expect(apfsCopyOutcome(false, true)).toBe('copied')
     expect(apfsCopyOutcome(false, false)).toBe('copied')
+  })
+})
+
+describe('v0.1.627 一键删除全部备份计划', () => {
+  it('条目+基线全删，运行中任务的备份受保护跳过', () => {
+    const entries = [
+      { ...E('a', 1, 100), taskId: 'done-1' },
+      { ...E('b', 2, 200), taskId: 'running-1' },
+      { ...E('c', 3, 300), taskId: 'done-2' },
+    ]
+    const baselines: VaultBaselineInfo[] = [
+      { taskId: 'done-1', taskTitle: '旧任务', agentName: 'Pi', createdAt: 1, baselineBytes: 1000 },
+      { taskId: 'running-1', taskTitle: '运行中', agentName: 'Pi', createdAt: 2, baselineBytes: 2000 },
+    ]
+    const plan = planVaultPurge(entries, baselines, new Set(['running-1']))
+    expect(plan.entryIds).toEqual(['a', 'c'])
+    expect(plan.baselineTaskIds).toEqual(['done-1'])
+    expect(plan.entryCount).toBe(2)
+    expect(plan.baselineCount).toBe(1)
+    expect(plan.bytes).toBe(1400)
+    expect(plan.protectedEntries).toBe(1)
+    expect(plan.protectedBaselines).toBe(1)
+  })
+  it('无备份时计划为空（按钮禁用口径）', () => {
+    const plan = planVaultPurge([], [], new Set())
+    expect(plan.entryCount + plan.baselineCount).toBe(0)
+    expect(plan.bytes).toBe(0)
   })
 })
