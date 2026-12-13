@@ -78,7 +78,7 @@ class ScreenSession(
     private var touchDownSent = false
     private var lastMoveSentMs = 0L
 
-    @Volatile private var diagStage = "connecting"
+    @Volatile private var diagStage = "session-created"
     @Volatile private var framesReceivedTotal = 0L
     @Volatile private var keyframesTotal = 0L
     @Volatile private var framesDecodedTotal = 0L
@@ -100,6 +100,8 @@ class ScreenSession(
 
     fun start() {
         running = true
+        diagStage = "tcp-connecting"
+        emitDiag() // 631：会话一建就回报，诊断不再停在等待原生层
         onState("connecting", null)
         Thread { runConnection() }.apply { isDaemon = true; start() }
     }
@@ -120,6 +122,8 @@ class ScreenSession(
             s.tcpNoDelay = true
             s.connect(InetSocketAddress(addr, port), 6000)
             socket = s
+            diagStage = "handshake"
+            emitDiag()
             val out = s.getOutputStream()
             outStream = out
             val req = "POST /remote/screen HTTP/1.1\r\n" +
@@ -135,6 +139,9 @@ class ScreenSession(
             if (status != 200) {
                 val msg = readErrorBody(rawIn, head) ?: "Mac 返回 HTTP $status"
                 errorReported = true
+                diagStage = "error"
+                lastDecodeError = "握手 HTTP $status：$msg"
+                emitDiag()
                 onState("error", msg)
                 return
             }
@@ -168,6 +175,9 @@ class ScreenSession(
         } catch (e: Exception) {
             if (!userStopped && !errorReported) {
                 errorReported = true
+                diagStage = "error"
+                lastDecodeError = friendlyError(e)
+                emitDiag()
                 onState("error", friendlyError(e))
             }
         } finally {
@@ -525,7 +535,9 @@ class ScreenSession(
                 }
             }
             val info = MediaCodec.BufferInfo()
-            var outIdx = dec.dequeueOutputBuffer(info, 0)
+            // 631：首帧输出常晚于输入几十毫秒，0 超时只在下一帧到达时才收割；
+            // 静态画面帧稀时首帧会滞留解码器。未出首帧时等一轮 50ms 收割。
+            var outIdx = dec.dequeueOutputBuffer(info, if (liveNotified) 0 else 50_000)
             while (outIdx >= 0) {
                 dec.releaseOutputBuffer(outIdx, true)
                 framesRendered++

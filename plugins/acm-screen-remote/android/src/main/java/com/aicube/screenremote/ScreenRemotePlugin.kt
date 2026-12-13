@@ -124,6 +124,19 @@ class ScreenRemotePlugin : Plugin() {
 
     // ---------- 会话 ----------
 
+    /** 631 插件探活：JS 连接前先确认插件已注册且响应 */
+    @PluginMethod
+    fun probe(call: PluginCall) {
+        try {
+            val obj = JSObject()
+            obj.put("ok", true)
+            obj.put("sessionActive", session != null)
+            call.resolve(obj)
+        } catch (e: Exception) {
+            call.reject("插件探活失败：${e.message ?: "未知原因"}")
+        }
+    }
+
     @PluginMethod
     fun startSession(call: PluginCall) {
         try {
@@ -205,6 +218,7 @@ class ScreenRemotePlugin : Plugin() {
                 },
             )
             session = s
+            s.emitDiag() // session-created 段即时回报（631）
             textureSurface?.let { s.attachSurface(it) }
             s.start()
             call.resolve()
@@ -253,7 +267,23 @@ class ScreenRemotePlugin : Plugin() {
                     fl.bringToFront()
                     applyZoom(notify = false)
                     updateChromeVisibility()
-                    try { session?.emitDiag() } catch (_: Exception) {}
+                    try {
+                        val sess = session
+                        if (sess != null) sess.emitDiag() else {
+                            val obj = JSObject()
+                            obj.put("stage", "no-session")
+                            obj.put("framesReceived", 0)
+                            obj.put("keyframes", 0)
+                            obj.put("framesDecoded", 0)
+                            obj.put("firstFrame", false)
+                            obj.put("surfaceAttached", textureSurface != null)
+                            obj.put("codecConfigured", false)
+                            obj.put("viewWidth", baseW)
+                            obj.put("viewHeight", baseH)
+                            obj.put("viewVisible", true)
+                            notifyListeners("screenDiag", obj)
+                        }
+                    } catch (_: Exception) {}
                 } catch (e: Exception) {
                     notifyError("画面层打开失败：${e.message ?: "未知原因"}")
                 }

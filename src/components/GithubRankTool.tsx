@@ -2,7 +2,8 @@
 // 平台七标签 + 分类两行平均（8+7）+ Star 降序 + 分页九宫格；
 // 点卡详情横向简介/地址双页签，地址头部链接+下载直链，中部六平台各页安装。
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Star, GitFork, RefreshCw, Copy, Download, ExternalLink, Search, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
+import { ArrowLeft, Star, GitFork, RefreshCw, Copy, Download, ExternalLink, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
+import { SearchToggle } from './SearchToggle'
 import {
   RANK_PLATS, RANK_CATS, filterRank, rankPage, fetchRankItems, loadRankCache, isCacheToday,
   assetArch, assetPlatLabel, assetPurpose, groupAssets, installSteps, seedRankItems, SEED_DATE,
@@ -60,14 +61,12 @@ export function GithubRankTool({ notify, onBack }: { notify: (m: string) => void
         </button>
       </div>
       {note && <div className="gr-note">{note}</div>}
-      <div className="gr-plats" role="tablist" aria-label="平台">
+      <div className="gr-plats chip-grid-plats" role="tablist" aria-label="平台">
         {RANK_PLATS.map(p => (
           <button key={p.id} role="tab" aria-selected={plat === p.id} className={`gr-tab ${plat === p.id ? 'on' : ''}`}
             onClick={() => pick(() => setPlat(p.id))}>{p.name}</button>
         ))}
-        <label className="gr-search"><Search size={14} />
-          <input placeholder="搜项目…" value={query} onChange={e => pick(() => setQuery(e.target.value))} />
-        </label>
+        <SearchToggle value={query} placeholder="搜项目…" label="搜项目" onChange={v => pick(() => setQuery(v))} />
       </div>
       <div className="gr-cats" role="tablist" aria-label="分类">
         {['全部', ...RANK_CATS].map(c => (

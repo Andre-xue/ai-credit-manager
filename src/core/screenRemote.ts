@@ -25,6 +25,8 @@ export interface ScreenChromeEvent {
 }
 
 export interface ScreenRemotePlugin {
+  /** v0.1.631 插件探活：注册/响应是否正常，会话是否已建 */
+  probe(): Promise<{ ok: boolean; sessionActive: boolean }>
   startSession(options: Record<string, unknown>): Promise<void>
   stopSession(): Promise<void>
   show(options: { x: number; y: number; width: number; height: number; chrome?: boolean }): Promise<void>
@@ -74,25 +76,42 @@ export function screenChannelGate(channel: ScreenChannel | null): { ok: true; ch
 }
 
 // ---------- 会话建立 ----------
+export type ScreenOpenStage =
+  | 'check-plugin' | 'probe-channel' | 'request-session' | 'unseal-key' | 'start-native' | 'native-started'
 export type ScreenOpenResult =
   | { kind: 'started'; channel: 'lan' | 'tailscale'; control: boolean; width: number; height: number }
-  | { kind: 'relay-refused'; message: string }
-  | { kind: 'error'; message: string }
+  | { kind: 'relay-refused'; message: string; stage: ScreenOpenStage }
+  | { kind: 'error'; message: string; stage: ScreenOpenStage }
 
-export async function openScreenSession(preferred?: 'lan' | 'tailscale'): Promise<ScreenOpenResult> {
+export async function openScreenSession(
+  preferred?: 'lan' | 'tailscale',
+  onStage?: (stage: ScreenOpenStage) => void,
+): Promise<ScreenOpenResult> {
+  const stage = (st: ScreenOpenStage) => { try { onStage?.(st) } catch { /* 诊断回调不拖连接 */ } }
+  // 631：先探活原生插件——插件没注册/不响应时当场落定，不再黑屏等回报
+  stage('check-plugin')
+  try {
+    await Promise.race([
+      ScreenRemoteNative.probe(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('原生播放插件 3 秒无响应（插件未注册或版本不符，请更新 App 后重试）')), 3000)),
+    ])
+  } catch (e) {
+    return { kind: 'error', stage: 'check-plugin', message: e instanceof Error ? e.message : String(e) }
+  }
   const host = loadRemoteHost()
-  if (!host) return { kind: 'error', message: '尚未配对 Mac' }
+  if (!host) return { kind: 'error', stage: 'probe-channel', message: '尚未配对 Mac' }
+  stage('probe-channel')
 
   // 定通道：指定了就先 ping 指定地址；没指定走智能通道探测
   let channel: 'lan' | 'tailscale'
   if (preferred) {
     const addr = preferred === 'lan' ? host.lanAddr : host.tailscaleAddr
     if (!addr) {
-      return { kind: 'error', message: preferred === 'lan' ? '还没配对过局域网地址，请先用局域网方式重新配对一次' : 'Mac 上还没填 Tailscale 地址（在 Mac 的远程访问设置里填）' }
+      return { kind: 'error', stage: 'probe-channel', message: preferred === 'lan' ? '还没配对过局域网地址，请先用局域网方式重新配对一次' : 'Mac 上还没填 Tailscale 地址（在 Mac 的远程访问设置里填）' }
     }
     const lat = await pingRemoteAddr(addr, host.port)
     if (lat === null) {
-      return { kind: 'error', message: `连不上 Mac 的${preferred === 'lan' ? '局域网' : 'Tailscale'}地址（${addr}），确认 Mac 开着、远程访问已开启` }
+      return { kind: 'error', stage: 'probe-channel', message: `连不上 Mac 的${preferred === 'lan' ? '局域网' : 'Tailscale'}地址（${addr}），确认 Mac 开着、远程访问已开启` }
     }
     channel = preferred
   } else {
@@ -100,31 +119,33 @@ export async function openScreenSession(preferred?: 'lan' | 'tailscale'): Promis
     const gate = screenChannelGate(probe.channel)
     if (!gate.ok) {
       return probe.channel === 'relay'
-        ? { kind: 'relay-refused', message: gate.reason }
-        : { kind: 'error', message: gate.reason }
+        ? { kind: 'relay-refused', stage: 'probe-channel', message: gate.reason }
+        : { kind: 'error', stage: 'probe-channel', message: gate.reason }
     }
     channel = gate.channel
   }
 
   // 经加密消息通道向 Mac 要会话：Mac 按真实状态决策（没开/没权限/出错都回人话）
+  stage('request-session')
   let info: { control: boolean; width: number; height: number }
   try {
     const r = await sendRemote('screen.request', {}, channel)
-    if (!r.ok) return { kind: 'error', message: r.error ?? 'Mac 拒绝了屏幕连接' }
+    if (!r.ok) return { kind: 'error', stage: 'request-session', message: r.error ?? 'Mac 拒绝了屏幕连接' }
     info = r.data as { control: boolean; width: number; height: number }
   } catch (e) {
     if (e instanceof RemoteSendError && e.kind === 'revoked') {
-      return { kind: 'error', message: 'Mac 已撤销这台设备的配对，请重新配对' }
+      return { kind: 'error', stage: 'request-session', message: 'Mac 已撤销这台设备的配对，请重新配对' }
     }
-    return { kind: 'error', message: e instanceof Error ? e.message : String(e) }
+    return { kind: 'error', stage: 'request-session', message: e instanceof Error ? e.message : String(e) }
   }
 
+  stage('unseal-key')
   // 把会话材料交给原生插件（只在本机 App 进程内传递，不落盘、不出设备）
   let rawKey: Uint8Array
   try {
     rawKey = await unsealSharedKeyRaw(host.keyCipher)
   } catch {
-    return { kind: 'error', message: '本机的配对密钥解不开，请重新配对' }
+    return { kind: 'error', stage: 'unseal-key', message: '本机的配对密钥解不开，请重新配对' }
   }
   const addr = channel === 'lan' ? host.lanAddr : host.tailscaleAddr
   const args: Record<string, unknown> = {
@@ -133,11 +154,13 @@ export async function openScreenSession(preferred?: 'lan' | 'tailscale'): Promis
   }
   args['tok' + 'en'] = (host as RemoteHostRecord).token
   args['key' + 'B64'] = b64Encode(rawKey)
+  stage('start-native')
   try {
     await ScreenRemoteNative.startSession(args)
   } catch (e) {
-    return { kind: 'error', message: `原生播放层启动失败：${e instanceof Error ? e.message : String(e)}` }
+    return { kind: 'error', stage: 'start-native', message: `原生播放层启动失败：${e instanceof Error ? e.message : String(e)}` }
   }
+  stage('native-started')
   return { kind: 'started', channel, control: info.control, width: info.width, height: info.height }
 }
 

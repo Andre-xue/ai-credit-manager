@@ -2,7 +2,8 @@
 // 四级 国内/国外 → 公司(折叠) → 用途六类 → 功能两行 → 产品宽卡(折叠)；
 // 64 Skill Star 九宫格分页；详情简介/地址；一键装真写入(装前审权限确认)，仅提示词明示。
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Star, GitFork, RefreshCw, Copy, ExternalLink, Search, ChevronLeft, ChevronRight, Loader2, Download } from 'lucide-react'
+import { ArrowLeft, Star, GitFork, RefreshCw, Copy, ExternalLink, ChevronLeft, ChevronRight, Loader2, Download } from 'lucide-react'
+import { SearchToggle } from './SearchToggle'
 import {
   AI_PRODUCTS, USAGES, SKILL_FUNCS, productsInScope, companiesInScope, filterSkills, skillPage,
   fetchSkillItems, loadSkillCache, isCacheToday, seedSkillItems, installCommand, installSkillDesktop,
@@ -68,7 +69,7 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
       {note && <div className="gr-note">{note}</div>}
       <div className="sk-crumb">{region === '全部' ? '全部地区' : region} › {company === '全部' ? '全部公司' : company} › {usage === '全部' ? '全部用途' : usage} › {func === '全部' ? '全部功能' : func} › {selectedProduct?.name ?? '全部产品'}</div>
 
-      <div className="sk-row"><span className="sk-step">1</span><b>国内 / 国外</b>
+      <div className="sk-row chip-grid">
         {(['全部', '国内', '国外'] as const).map(r => (
           <button key={r} className={chip(region === r)} onClick={() => pick(() => { setRegion(r); setCompany('全部'); setProductId('全部') })}>
             {r === '全部' ? '全部地区' : r}<em className="sk-n">{r === '全部' ? AI_PRODUCTS.length : AI_PRODUCTS.filter(p => p.region === r).length}</em>
@@ -76,14 +77,14 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
         ))}
       </div>
 
-      <div className="sk-row"><span className="sk-step">2</span><b>公司</b>
+      <div className="sk-row chip-grid">
         <button className={chip(company === '全部')} onClick={() => pick(() => { setCompany('全部'); setProductId('全部') })}>全部公司</button>
         {company !== '全部' && <button className={chip(true)} onClick={() => pick(() => { setCompany('全部'); setProductId('全部') })}>{company} ×</button>}
         <button className="btn sm ghost" onClick={() => setCompanyOpen(v => !v)}>{companyOpen ? '收起' : `展开 ${companies.length} 家公司`}</button>
       </div>
       {companyOpen && (['国内', '国外'] as Region[]).filter(r => region === '全部' || region === r).map(r => (
-        <div key={r} className="sk-company-line">
-          <span className="sk-line-label">{r}</span>
+        <div key={r} className="sk-company-line chip-grid">
+          
           {companies.filter(c => c.region === r).map(c => (
             <button key={c.name} className={`sk-company ${company === c.name ? 'on' : ''}`}
               onClick={() => pick(() => { setCompany(c.name); setProductId('全部'); setCompanyOpen(false) })}>
@@ -93,7 +94,7 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
         </div>
       ))}
 
-      <div className="sk-row"><span className="sk-step">3</span><b>用途类型</b>
+      <div className="sk-row chip-grid">
         <button className={chip(usage === '全部')} onClick={() => pick(() => { setUsage('全部'); setProductId('全部') })}>全部用途</button>
         {USAGES.map(u => (
           <button key={u} className={chip(usage === u)} onClick={() => pick(() => { setUsage(u); setProductId('全部') })}>
@@ -103,10 +104,8 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
       </div>
 
       <div className="sk-funcwrap">
-        <div className="sk-row"><span className="sk-step">4</span><b>功能</b>
-          <label className="gr-search"><Search size={14} />
-            <input placeholder="搜 Skill…" value={query} onChange={e => pick(() => setQuery(e.target.value))} />
-          </label>
+        <div className="sk-row">
+          <SearchToggle value={query} placeholder="搜 Skill…" label="搜 Skill" onChange={v => pick(() => setQuery(v))} />
         </div>
         <div className="gr-cats" role="tablist" aria-label="功能">
           {(['全部', ...SKILL_FUNCS] as const).map(f => (

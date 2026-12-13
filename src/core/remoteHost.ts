@@ -410,7 +410,15 @@ async function syncScreenCast(): Promise<void> {
 
 // 屏幕会话决策（手机经 screen.request 问过来）：数据以 Rust 实时状态为准
 registerRemoteScreenHandler(async () => {
+  settings = loadRemoteSettings()
   await refreshScreenStatus()
+  // 631 自愈：开关都开着但捕获没在跑（助手退出/启动失败）时先拉起再决策，
+  // 不再让手机端只收到「关掉再打开」——那正是真机黑屏无画面的一段
+  if (settings.enabled && settings.screenEnabled &&
+      (!screenStatus || screenStatus.state === 'off' || screenStatus.state === 'error')) {
+    await startScreenCast()
+    await refreshScreenStatus()
+  }
   return screenRequestDecision({
     remoteEnabled: settings.enabled,
     screenEnabled: settings.screenEnabled,

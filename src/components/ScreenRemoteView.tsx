@@ -31,7 +31,7 @@ import {
   type ScreenFsMode,
 } from '../core/screenZoom'
 import { useOverlayRegistration } from '../core/navBack'
-import { diagLabel, type ScreenDiagEvent } from '../core/screenDiag'
+import { diagLabel, stageLabel, type ScreenDiagEvent } from '../core/screenDiag'
 
 type Phase = 'idle' | 'connecting' | 'live' | 'error' | 'refused'
 
@@ -47,6 +47,7 @@ export function ScreenRemoteView({ probe, autoOpen = false, embedded = false }: 
   const [kbText, setKbText] = useState('')
   const [stats, setStats] = useState<ScreenStatsEvent | null>(null)
   const [diag, setDiag] = useState<ScreenDiagEvent | null>(null)
+  const [jsStage, setJsStage] = useState<string | null>(null)
   const [dims, setDims] = useState<{ w: number; h: number }>({ w: 1920, h: 1080 })
   const [fsMode, setFsMode] = useState<ScreenFsMode>('off')
   const [zoomScale, setZoomScale] = useState(1)
@@ -162,7 +163,7 @@ export function ScreenRemoteView({ probe, autoOpen = false, embedded = false }: 
 
   // 滚动/尺寸/全屏形态变化时把原生画面层重新对齐到占位区
   useEffect(() => {
-    if (phase !== 'live' && phase !== 'connecting') return
+    if (phase !== 'live') return // 631：connecting 不挂原生黑层，盖住进度/错误文案
     let timer = 0
     const realign = () => {
       // 滚动中原生画面层跟不上 DOM 会重影：先藏，停稳 160ms 再对齐显示
@@ -236,7 +237,9 @@ export function ScreenRemoteView({ probe, autoOpen = false, embedded = false }: 
     setPhase('connecting')
     setMessage('')
     setStats(null)
-    const r = await openScreenSession(preferred)
+    setDiag(null)
+    setJsStage('check-plugin')
+    const r = await openScreenSession(preferred, st => setJsStage(st))
     if (r.kind === 'started') {
       setChannel(r.channel)
       setControl(r.control)
@@ -244,11 +247,16 @@ export function ScreenRemoteView({ probe, autoOpen = false, embedded = false }: 
       // 保持 connecting，等原生层解码出首帧后经 screenState 转 live
       showSurface()
     } else if (r.kind === 'relay-refused') {
+      setJsStage(r.stage)
       setPhase('refused')
       setMessage(r.message)
+      void ScreenRemoteNative.hide().catch(() => {})
     } else {
+      setJsStage(r.stage)
       setPhase('error')
       setMessage(r.message)
+      // 631 根因段：失败在原生会话前时黑层没人藏，错误文案被盖住只剩黑屏
+      void ScreenRemoteNative.hide().catch(() => {})
     }
   }, [showSurface])
 
@@ -426,7 +434,7 @@ export function ScreenRemoteView({ probe, autoOpen = false, embedded = false }: 
             color: '#cfd3dc', fontSize: 13, textAlign: 'center', padding: 12, boxSizing: 'border-box',
           }}
         >
-          {phase === 'connecting' && <span>正在连接 Mac 的画面…</span>}
+          {phase === 'connecting' && <span>正在连接 Mac 的画面…{jsStage ? `（${stageLabel(jsStage)}）` : ''}</span>}
           {phase === 'error' && <span>{message}</span>}
           {phase === 'refused' && <span>{message}</span>}
         </div>
@@ -446,7 +454,7 @@ export function ScreenRemoteView({ probe, autoOpen = false, embedded = false }: 
         </div>
       )}
 
-      {active && <div className="aw-note" style={{ marginTop: 6 }} data-testid="screen-diag">{diagLabel(diag)}</div>}
+      {(active || phase === 'error' || phase === 'refused') && <div className="aw-note" style={{ marginTop: 6 }} data-testid="screen-diag">{diagLabel(diag, jsStage)}</div>}
       {modeRow}
       {kbPanel}
 
