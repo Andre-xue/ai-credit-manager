@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   AI_PRODUCTS, SKILL_CATALOG, SKILL_FUNCS, USAGES, productsInScope, companiesInScope,
-  filterSkills, skillPage, seedSkillItems, installCommand, skillModeInScope,
+  filterSkills, skillPage, seedSkillItems, installCommand, skillModeInScope, skillZipUrl,
 } from './skillLib'
 import { seedRankItems, RANK_CATALOG } from './githubRank'
 
@@ -46,5 +46,11 @@ describe('skillLib 622', () => {
     expect(installCommand(item, cc)).toContain('npx skills add')
     expect(installCommand(item, ds)).toContain('git clone')
     expect(cc.installDir).toBe('.claude/skills')
+  })
+  it('625 一键装下载地址走默认分支，不拼 refs/heads/HEAD', () => {
+    expect(skillZipUrl('obra/superpowers', 'main')).toBe('https://codeload.github.com/obra/superpowers/zip/refs/heads/main')
+    expect(skillZipUrl('obra/superpowers')).toBe('https://codeload.github.com/obra/superpowers/zip/HEAD')
+    expect(skillZipUrl('obra/superpowers', 'HEAD')).toBe('https://codeload.github.com/obra/superpowers/zip/HEAD')
+    expect(skillZipUrl('a/b', '../x')).toBe('https://codeload.github.com/a/b/zip/HEAD')
   })
 })

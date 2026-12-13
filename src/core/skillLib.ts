@@ -189,11 +189,21 @@ export function installCommand(item: SkillItem, product: AiProduct): string {
   return `git clone https://github.com/${item.repo}.git`
 }
 
+/** codeload 下载地址（625）：分支来自 stars.json defaultBranch；无分支走 zip/HEAD。
+ * 旧写法 zip/refs/heads/HEAD 必 404。桌面端 Rust 同口径构造，此处钉住形状。 */
+export function skillZipUrl(repo: string, branch?: string): string {
+  const b = (branch ?? '').trim()
+  if (!b || b === 'HEAD' || !/^[A-Za-z0-9._/-]+$/.test(b) || b.split('/').some(seg => !seg || seg === '.' || seg === '..')) {
+    return `https://codeload.github.com/${repo}/zip/HEAD`
+  }
+  return `https://codeload.github.com/${repo}/zip/refs/heads/${b}`
+}
+
 export interface SkillAudit { skills: string[]; files: number; risks: string[]; targetDir: string }
 /** 一键装（桌面端）：dryRun=true 只下载审权限，false 真写入目标目录 */
-export async function installSkillDesktop(repo: string, product: AiProduct, dryRun: boolean): Promise<SkillAudit> {
+export async function installSkillDesktop(repo: string, product: AiProduct, dryRun: boolean, branch?: string): Promise<SkillAudit> {
   const w = window as unknown as { __TAURI_INTERNALS__?: { invoke: (c: string, a: unknown) => Promise<unknown> } }
   if (!w.__TAURI_INTERNALS__) throw new Error('一键装需桌面端，手机/网页请复制安装命令')
-  const raw = await w.__TAURI_INTERNALS__.invoke('skill_install', { repo, tool: product.id, dryRun }) as string
+  const raw = await w.__TAURI_INTERNALS__.invoke('skill_install', { repo, tool: product.id, dryRun, branch: branch ?? '' }) as string
   return JSON.parse(raw) as SkillAudit
 }

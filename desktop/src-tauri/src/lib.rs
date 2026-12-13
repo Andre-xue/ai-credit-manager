@@ -707,26 +707,44 @@ const SKILL_RISK_PATTERNS: &[(&str, &str)] = &[
     (".ssh", "涉及 SSH 目录"), ("chmod +x", "含加可执行权限"),
 ];
 
+/// codeload 下载地址（v0.1.625）：分支名来自 stars.json 的 defaultBranch，
+/// 走 zip/refs/heads/<branch>；无分支信息走 zip/HEAD（默认分支）。
+/// 旧写法 zip/refs/heads/HEAD 不是合法引用，GitHub 必回 404（obra/superpowers 实报）。
+fn skill_zip_url(repo: &str, branch: &str) -> String {
+    let b = branch.trim();
+    if b.is_empty() || b == "HEAD" || !b.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '/'))
+        || b.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..") {
+        return format!("https://codeload.github.com/{repo}/zip/HEAD");
+    }
+    format!("https://codeload.github.com/{repo}/zip/refs/heads/{b}")
+}
+
 #[tauri::command]
-async fn skill_install(repo: String, tool: String, dry_run: bool) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || skill_install_blocking(&repo, &tool, dry_run))
+async fn skill_install(repo: String, tool: String, dry_run: bool, branch: Option<String>) -> Result<String, String> {
+    let branch = branch.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || skill_install_blocking(&repo, &tool, dry_run, &branch))
         .await
         .map_err(|e| format!("安装任务异常结束：{e}"))?
 }
 
-fn skill_install_blocking(repo: &str, tool: &str, dry_run: bool) -> Result<String, String> {
+fn skill_install_blocking(repo: &str, tool: &str, dry_run: bool, branch: &str) -> Result<String, String> {
     use std::io::Read;
     if !skill_repo_ok(repo) { return Err(format!("仓库名不合法：{repo}")); }
     let rel = skill_target_dir(tool).ok_or_else(|| format!("该工具不支持一键装：{tool}"))?;
     let home = std::path::PathBuf::from(std::env::var_os("HOME").ok_or("拿不到用户主目录")?);
     let target_root = home.join(rel);
 
-    let url = format!("https://codeload.github.com/{repo}/zip/refs/heads/HEAD");
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(120))
         .user_agent("ai-cube-skill-lib")
         .build().map_err(|e| e.to_string())?;
-    let resp = client.get(&url).send().map_err(|e| format!("下载失败：{e}"))?;
+    let url = skill_zip_url(repo, branch);
+    let mut resp = client.get(&url).send().map_err(|e| format!("下载失败：{e}"))?;
+    // 分支改名/数据过期时 404：回落默认分支 zip/HEAD 再试一次，不直接报错
+    if resp.status() == reqwest::StatusCode::NOT_FOUND && !url.ends_with("/zip/HEAD") {
+        resp = client.get(format!("https://codeload.github.com/{repo}/zip/HEAD"))
+            .send().map_err(|e| format!("下载失败：{e}"))?;
+    }
     if !resp.status().is_success() { return Err(format!("下载失败：GitHub {}", resp.status())); }
     let bytes = resp.bytes().map_err(|e| format!("下载失败：{e}"))?;
     if bytes.len() > 64 * 1024 * 1024 { return Err("仓库压缩包超过 64MB，已拒绝".into()); }

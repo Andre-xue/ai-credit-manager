@@ -13,7 +13,7 @@ import { ReadmeView } from './ReadmeView'
 
 const fmt = (n: number) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
 
-export function SkillLibTool({ notify, onBack }: { notify: (m: string) => void; onBack: () => void }) {
+export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'ok' | 'err') => void; onBack: () => void }) {
   const [items, setItems] = useState<SkillItem[]>(() => loadSkillCache()?.items ?? seedSkillItems())
   const [updatedAt, setUpdatedAt] = useState<number | null>(() => loadSkillCache()?.dataAt ?? null)
   const [busy, setBusy] = useState(false)
@@ -173,7 +173,7 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string) => void; 
 }
 
 function SkillDetail({ item, product, scoped, notify, onBack }: {
-  item: SkillItem; product: AiProduct | null; scoped: AiProduct[]; notify: (m: string) => void; onBack: () => void
+  item: SkillItem; product: AiProduct | null; scoped: AiProduct[]; notify: (m: string, kind?: 'ok' | 'err') => void; onBack: () => void
 }) {
   const [tab, setTab] = useState<'intro' | 'addr'>('intro')
   const natives = scoped.filter(p => p.mode === 'native' && p.installDir)
@@ -184,23 +184,23 @@ function SkillDetail({ item, product, scoped, notify, onBack }: {
   const repoUrl = `https://github.com/${item.repo}`
 
   const copy = async (text: string) => {
-    try { await navigator.clipboard.writeText(text); notify('已复制') } catch { notify('复制失败，请长按手动复制') }
+    try { await navigator.clipboard.writeText(text); notify('已复制') } catch { notify('复制失败，请长按手动复制', 'err') }
   }
   const doAudit = async () => {
     if (!target) return
     setBusy('audit'); setAudit(null)
-    try { setAudit(await installSkillDesktop(item.repo, target, true)) }
-    catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+    try { setAudit(await installSkillDesktop(item.repo, target, true, item.defaultBranch)) }
+    catch (e) { notify(e instanceof Error ? e.message : String(e), 'err') }
     finally { setBusy('') }
   }
   const doInstall = async () => {
     if (!target) return
     setBusy('install')
     try {
-      const r = await installSkillDesktop(item.repo, target, false)
+      const r = await installSkillDesktop(item.repo, target, false, item.defaultBranch)
       notify(`已装到 ${target.name}：${r.skills.join('、')}（${r.files} 个文件）`)
       setAudit(null)
-    } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+    } catch (e) { notify(e instanceof Error ? e.message : String(e), 'err') }
     finally { setBusy('') }
   }
 
