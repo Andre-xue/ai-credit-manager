@@ -4406,3 +4406,9 @@ html.pop-dragging .ai-model-pop {
 .ai-model-sheet-models .ai-model-option{border:1px solid var(--border);border-radius:12px;padding:10px;min-height:62px;box-sizing:border-box;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;text-align:left;background:var(--panel)}
 .ai-model-sheet-models .ai-model-option.active{border-color:var(--primary)}
 .ai-model-sheet-models .ai-model-option>*{max-width:100%}
+
+/* 634 全 App 删小号介绍文字：工具页/工坊卡/设置行/排行卡等介绍段不再显示，
+   状态、错误、诊断、表单必要提示（aw-note/form-hint/errhint）保留 */
+.ws-tool-desc, .ws-subtitle, .ws-tdesc, .settings-row-desc,
+.mail-modal-desc, .mail-method-desc, .plugin-desc, .sm-pkg-desc,
+.voice-unlock-desc { display: none !important; }

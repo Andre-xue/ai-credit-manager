@@ -2,4 +2,7 @@
     <!-- 发送 UDP 广播包需要 INTERNET；读当前 Wi-Fi 的 DhcpInfo（算定向广播）需要 ACCESS_WIFI_STATE -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- 634：广播帧接收/发送组播锁需要此权限，否则部分机型广播被系统过滤 -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 </manifest>

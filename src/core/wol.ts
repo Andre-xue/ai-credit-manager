@@ -58,6 +58,9 @@ export function wolTargets(lanAddr: string): string[] {
   const out = ['255.255.255.255']
   const directed = directedBroadcast(lanAddr)
   if (directed && !out.includes(directed)) out.push(directed)
+  // 634：补一路单播到 Mac 本机 IP——部分路由器/AP 隔离广播帧，单播 magic
+  // packet 同样能唤醒且能穿过广播抑制
+  if (directed && !out.includes(lanAddr)) out.push(lanAddr)
   return out
 }
 
@@ -78,7 +81,7 @@ export interface WolSendOptions {
 }
 
 export interface AcmWolPlugin {
-  sendWol(options: WolSendOptions): Promise<{ sent: number }>
+  sendWol(options: WolSendOptions): Promise<{ sent: number; targets?: string[]; wifiIp?: string; boundWifi?: boolean; errors?: string }>
 }
 
 export const AcmWol = registerPlugin<AcmWolPlugin>('AcmWol')
@@ -91,14 +94,14 @@ export const WOL_INTERVAL_MS = 400
  * 向配对的 Mac 发唤醒信号。失败抛人话 Error（UI 直接显示）：
  * 没存地址、非安卓 App 环境、原生发送失败，原因分开说清，不许静默。
  */
-export async function wakeMac(host: RemoteHostRecord): Promise<{ sent: number }> {
+export async function wakeMac(host: RemoteHostRecord): Promise<{ sent: number; targets?: string[]; wifiIp?: string; boundWifi?: boolean; errors?: string; mac: string }> {
   const mac = host.macAddr ? normalizeMacAddress(host.macAddr) : null
   if (!mac) throw new Error('还没存下这台 Mac 的网卡地址，暂时唤不醒它')
   const packet = buildMagicPacket(mac)
   if (!packet) throw new Error('这台 Mac 的网卡地址格式不对，暂时唤不醒它')
   if (!isNativeApp()) throw new Error('唤醒信号只能在安卓 App 里发（浏览器发不了局域网广播包）')
   try {
-    return await AcmWol.sendWol({
+    const r = await AcmWol.sendWol({
       mac,
       packetBase64: b64Encode(packet),
       targets: wolTargets(host.lanAddr),
@@ -106,6 +109,7 @@ export async function wakeMac(host: RemoteHostRecord): Promise<{ sent: number }>
       repeats: WOL_REPEATS,
       intervalMs: WOL_INTERVAL_MS,
     })
+    return { ...r, mac }
   } catch (e) {
     throw new Error(`唤醒信号没发出去：${e instanceof Error ? e.message : String(e)}`)
   }

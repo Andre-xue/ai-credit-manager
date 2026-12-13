@@ -518,6 +518,12 @@ class ScreenSession(
         } ?: return
         try {
             val inIdx = dec.dequeueInputBuffer(10_000)
+            if (inIdx < 0 && isKey) {
+                // 634：关键帧因输入缓冲忙被丢时主动再要一帧，不等编码器周期
+                lastDecodeError = "关键帧输入缓冲忙，已请求新关键帧"
+                emitDiag()
+                requestKeyframe()
+            }
             if (inIdx >= 0) {
                 val buf = dec.getInputBuffer(inIdx)
                 if (buf != null) {

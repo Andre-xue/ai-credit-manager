@@ -11,6 +11,7 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 
 /**
  * 局域网唤醒原生层（v0.1.556）：WebView 没有 UDP 能力，magic packet 只能
@@ -51,9 +52,27 @@ class WolPlugin : Plugin() {
         Thread {
             var sent = 0
             var lastError: Exception? = null
+            val errors = LinkedHashSet<String>()
+            var boundWifi = false
+            var wifiIp = ""
+            // 634：组播锁 + 绑定 Wi-Fi 接口——开着 VPN/移动数据时未绑定的
+            // UDP 广播会走错出口（真机唤醒无效主因），绑到 Wi-Fi 本机 IP 强制走局域网
+            var lock: WifiManager.MulticastLock? = null
+            try {
+                val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                lock = wm?.createMulticastLock("acm-wol")?.apply { setReferenceCounted(false); acquire() }
+            } catch (e: Exception) { errors.add("组播锁：${e.message}") }
             try {
                 DatagramSocket().use { socket ->
                     socket.broadcast = true
+                    try {
+                        val ip = wifiLocalAddress()
+                        if (ip != null) {
+                            socket.bind(InetSocketAddress(ip, 0))
+                            boundWifi = true
+                            wifiIp = ip.hostAddress ?: ""
+                        }
+                    } catch (e: Exception) { errors.add("绑定Wi-Fi：${e.message}") }
                     for (round in 0 until repeats) {
                         for (target in targets) {
                             val addr = try {
@@ -67,6 +86,7 @@ class WolPlugin : Plugin() {
                                     sent++
                                 } catch (e: Exception) {
                                     lastError = e
+                                    errors.add("$target:$p ${e.message}")
                                 }
                             }
                         }
@@ -76,14 +96,37 @@ class WolPlugin : Plugin() {
             } catch (e: Exception) {
                 lastError = e
             }
+            try { lock?.release() } catch (_: Exception) {}
             if (sent > 0) {
                 val ret = JSObject()
                 ret.put("sent", sent)
+                ret.put("targets", com.getcapacitor.JSArray(targets.toList()))
+                ret.put("wifiIp", wifiIp)
+                ret.put("boundWifi", boundWifi)
+                if (errors.isNotEmpty()) ret.put("errors", errors.joinToString("；"))
                 call.resolve(ret)
             } else {
                 call.reject("唤醒包一个都没发出去：${lastError?.message ?: "未知原因"}")
             }
         }.start()
+    }
+
+    /** 当前 Wi-Fi 本机 IP（DhcpInfo 小端 int），绑定发送接口用 */
+    private fun wifiLocalAddress(): InetAddress? {
+        return try {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
+            @Suppress("DEPRECATION")
+            val dhcp = wm.dhcpInfo ?: return null
+            if (dhcp.ipAddress == 0) return null
+            InetAddress.getByAddress(
+                byteArrayOf(
+                    (dhcp.ipAddress and 0xff).toByte(),
+                    (dhcp.ipAddress shr 8 and 0xff).toByte(),
+                    (dhcp.ipAddress shr 16 and 0xff).toByte(),
+                    (dhcp.ipAddress shr 24 and 0xff).toByte(),
+                )
+            )
+        } catch (e: Exception) { null }
     }
 
     /** 当前 Wi-Fi 的定向广播地址：(ip & netmask) | ~netmask（DhcpInfo 是小端 int）；拿不到返回 null */

@@ -7,6 +7,15 @@
 import type { Lang } from './i18n'
 
 export const PART_MISC: Record<string, Partial<Record<Lang, string>>> = {
+  '指纹保存的凭据已失效，请输入主密码解锁': { 'zh-TW': '指紋保存的憑據已失效，請輸入主密碼解鎖', en: 'The fingerprint-saved credential has expired. Enter your master password', ja: '指紋で保存した認証情報が失効しました。マスターパスワードを入力してください', ko: '지문으로 저장된 자격 증명이 만료되었습니다. 마스터 비밀번호를 입력하세요' },
+  '未通过{bio}验证，请输入主密码解锁': { 'zh-TW': '未通過{bio}驗證，請輸入主密碼解鎖', en: '{bio} verification failed. Enter your master password', ja: '{bio}認証に失敗しました。マスターパスワードを入力してください', ko: '{bio} 인증에 실패했습니다. 마스터 비밀번호를 입력하세요' },
+  '或输入主密码解锁': { 'zh-TW': '或輸入主密碼解鎖', en: 'Or enter your master password', ja: 'またはマスターパスワードを入力', ko: '또는 마스터 비밀번호 입력' },
+  '用主密码解锁': { 'zh-TW': '用主密碼解鎖', en: 'Unlock with master password', ja: 'マスターパスワードで解除', ko: '마스터 비밀번호로 잠금 해제' },
+  '当前平台没有可测活的模型': { 'zh-TW': '目前平台沒有可測活的模型', en: 'No testable model on the current platform', ja: '現在のプラットフォームにテスト可能なモデルがありません', ko: '현재 플랫폼에 테스트할 수 있는 모델이 없습니다' },
+  '测自有账户平台需先在本页验证主密码': { 'zh-TW': '測自有帳戶平台需先在本頁驗證主密碼', en: 'Verify your master password on this page first to test your own account platform', ja: '自分のアカウントをテストするには先にマスターパスワードを確認してください', ko: '내 계정 플랫폼을 테스트하려면 먼저 마스터 비밀번호를 확인하세요' },
+  '测活失败': { 'zh-TW': '測活失敗', en: 'Probe failed', ja: '疎通テストに失敗しました', ko: '활성 테스트 실패' },
+  '测活无结果（该模型不走聊天测活或凭据不可用）': { 'zh-TW': '測活無結果（該模型不走聊天測活或憑據不可用）', en: 'No probe result (this model is not chat-probed or credentials are unavailable)', ja: 'テスト結果なし（チャット疎通対象外、または認証情報が使えません）', ko: '테스트 결과 없음(채팅 테스트 대상이 아니거나 자격 증명을 사용할 수 없음)' },
+  '测当前平台活跃状态': { 'zh-TW': '測目前平台活躍狀態', en: 'Probe current platform', ja: '現在のプラットフォームをテスト', ko: '현재 플랫폼 활성 테스트' },
   // ---- 通用（原 CloudLogin 段的两条仍被设置页等处共用，v0.1.562 摘段时保留） ----
   '处理中…': { 'zh-TW': '處理中…', en: 'Processing…', ja: '処理中…', ko: '처리 중…' },
   '登录 / 注册': { 'zh-TW': '登入 / 註冊', en: 'Sign in / Sign up', ja: 'ログイン / 登録', ko: '로그인 / 회원가입' },

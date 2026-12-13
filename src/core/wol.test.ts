@@ -62,7 +62,7 @@ describe('directedBroadcast / wolTargets（v0.1.556 广播目标）', () => {
   })
 
   it('目标含全广播与定向广播、去重', () => {
-    expect(wolTargets('192.168.31.48')).toEqual(['255.255.255.255', '192.168.31.255'])
+    expect(wolTargets('192.168.31.48')).toEqual(['255.255.255.255', '192.168.31.255', '192.168.31.48'])
     expect(wolTargets('')).toEqual(['255.255.255.255'])
     expect(wolTargets('坏地址')).toEqual(['255.255.255.255'])
   })

@@ -122,6 +122,7 @@ export function RemotePhoneView({ speechDeps }: { speechDeps?: SpeechCloudDeps }
   // 发送状态三态：idle/sending/sent（sent 带实际发出的包数，作明确反馈）
   const [wolState, setWolState] = useState<'idle' | 'sending' | 'sent'>('idle')
   const [wolSent, setWolSent] = useState(0)
+  const [wolDiag, setWolDiag] = useState('')
 
   const doWake = async () => {
     if (!host || wolState === 'sending') return
@@ -129,6 +130,7 @@ export function RemotePhoneView({ speechDeps }: { speechDeps?: SpeechCloudDeps }
     try {
       const r = await wakeMac(host)
       setWolSent(r.sent)
+      setWolDiag(`诊断：MAC ${r.mac} · 目标 ${(r.targets ?? []).join(' / ') || '—'} · 端口 9/7 · 手机Wi-Fi ${r.wifiIp || '未读到'}${r.boundWifi ? '（已绑Wi-Fi发送）' : '（未绑Wi-Fi，可能走VPN/移动数据）'}${r.errors ? ` · 失败路：${r.errors}` : ''}`)
       setWolState('sent')
     } catch (e) {
       setWolState('idle')
@@ -662,9 +664,10 @@ export function RemotePhoneView({ speechDeps }: { speechDeps?: SpeechCloudDeps }
               {phoneOffline && !noMac && (
                 <div className="aw-note" style={{ marginTop: 6 }}>手机现在没联网，连上家里 Wi-Fi 后再唤醒。</div>
               )}
-              {wolState === 'sent' && (
+              {wolState === 'sent' && (<>
                 <div className="aw-note" style={{ marginTop: 6 }}>已向局域网发出唤醒信号（共 {wolSent} 个包）。Mac 醒过来要十几秒，稍等一下看上面的连接状态，连上会自动恢复。</div>
-              )}
+                {wolDiag && <div className="aw-note" style={{ marginTop: 6 }}>{wolDiag}</div>}
+              </>)}
               <div className="aw-note" style={{ marginTop: 6 }}>唤醒前提：Mac 插着电，且系统设置里开着「唤醒以供网络访问」。合盖睡眠时走 Wi-Fi 唤醒不是每次都成功，没醒的话打开盖子或按一下电源键即可。</div>
             </div>
           )
