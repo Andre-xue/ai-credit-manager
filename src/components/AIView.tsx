@@ -60,6 +60,7 @@ import {
 import { hasPoolAccounts, poolChat, poolModels, poolModelOptionLabels, setPoolModelPref, type WbModel } from '../core/wbPool'
 import { MARVIS_MODELS, hasMarvisAccounts, marvisChat } from '../core/marvis'
 import { AUTOCLAW_MODELS, hasAutoclawAccounts, autoclawChat } from '../core/autoclaw'
+import { DOUBAO_MODELS, hasDoubaoAccounts, doubaoChat } from '../core/doubaoPool'
 import { defaultChatEngine } from '../core/workshopChat'
 import { collectMcpTools, loadToolCallingEnabled, runToolChatLoop } from '../core/toolChat'
 import { buildSearchContextCached, loadWebSearchEnabled, saveWebSearchEnabled } from '../core/webSearch'
@@ -838,7 +839,17 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
       region: 'domestic' as FreeRegion, freeKind: undefined as FreeKind | undefined,
     }))
   }, [modelOpen])
-  const allOptions = useMemo(() => [...upstreamOptions, ...apisFreeOptions, ...wbPoolOptions, ...marvisOptions, ...autoclawOptions, ...freeOwnOptions, ...ownOptions, ...localOptions], [upstreamOptions, apisFreeOptions, wbPoolOptions, freeOwnOptions, ownOptions, localOptions, marvisOptions, autoclawOptions])
+  const doubaoOptions = useMemo(() => {
+    if (!hasDoubaoAccounts()) return []
+    return DOUBAO_MODELS.map(m => ({
+      key: `doubao:${m.id}`, label: `豆包 · ${m.name}（${m.rate}）`,
+      account: null as Account | null, category: '免费模型' as ModelCategory, free: false,
+      localModel: undefined as string | undefined, upstream: undefined as UpstreamSource | undefined,
+      apisFree: undefined as boolean | undefined, wbpool: undefined as string | undefined,
+      region: 'domestic' as FreeRegion, freeKind: undefined as FreeKind | undefined,
+    }))
+  }, [modelOpen])
+  const allOptions = useMemo(() => [...upstreamOptions, ...apisFreeOptions, ...wbPoolOptions, ...marvisOptions, ...autoclawOptions, ...doubaoOptions, ...freeOwnOptions, ...ownOptions, ...localOptions], [upstreamOptions, apisFreeOptions, wbPoolOptions, freeOwnOptions, ownOptions, localOptions, marvisOptions, autoclawOptions, doubaoOptions])
   const visibleOptions = useMemo(() => allOptions.filter(o => o.category === category), [category, allOptions])
   const selectedOption = allOptions.find(o => o.key === model) ?? null
   // 三段选择器（v0.1.496）：当前分类的选项按平台分组（第二段的数据来源，纯视图分组）
@@ -890,7 +901,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         autoProbe: (fn === 'chat' || fn === 'vision') && o.wbpool !== '',
         // v0.1.608：池模型同池护栏——每轮主动探测只测一个（poolKey），
         // 可用状态按池探测结果展示，不逐个烧池积分
-        ...(o.wbpool ? { poolKey: 'wbpool' } : o.key.startsWith('marvis:') ? { poolKey: 'marvis' } : o.key.startsWith('autoclaw:') ? { poolKey: 'autoclaw' } : {}),
+        ...(o.wbpool ? { poolKey: 'wbpool' } : o.key.startsWith('marvis:') ? { poolKey: 'marvis' } : o.key.startsWith('autoclaw:') ? { poolKey: 'autoclaw' } : o.key.startsWith('doubao:') ? { poolKey: 'doubao' } : {}),
       })
     }
     for (const o of ownOptions) {
@@ -1004,6 +1015,14 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         return null
       }
       // 第二层：最小真请求
+      if (opt.key.startsWith('doubao:')) {
+        const t0 = Date.now()
+        try {
+          await doubaoChat([{ role: 'user', content: 'Reply with OK' }], { model: opt.key.slice('doubao:'.length) })
+          recordProbeOutcome(t.id, { ok: true, ms: Date.now() - t0, source: 'active' })
+        } catch (e) { const c = classifyProbeError(e); recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: c.kind, failReason: c.reason, rawError: c.rawError, retryAfterSec: c.retryAfterSec }) }
+        return null
+      }
       if (opt.key.startsWith('autoclaw:')) {
         const t0 = Date.now()
         try {
@@ -1775,6 +1794,16 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     // 手动锁定或指定 optKey（对比/换 Key 重试）时只跑所选路线，失败原样抛出。
     // v0.1.608：WorkBuddy 账号池所选模型——走既有 poolChat（凭据轮换）；
     // 自动模式失败切免费链（排除池自身候选），手动锁定只报真实原因
+    if (opt?.key.startsWith('doubao:')) {
+      const msgs = [{ role: 'system', content: effectiveSystemPrompt }, ...voiceHistory.map(m => ({ role: m.role, content: m.content })), { role: 'user', content }]
+      let acc = ''
+      const r = await doubaoChat(msgs, {
+        model: opt.key.slice('doubao:'.length),
+        onDelta: d => { acc += d; if (onDelta) onDelta(d); else setStreamingText(acc) },
+      })
+      recordProbeOutcome(opt.key, { ok: true, source: 'passive' })
+      return r.text
+    }
     if (opt?.key.startsWith('autoclaw:')) {
       const msgs = [{ role: 'system', content: effectiveSystemPrompt }, ...voiceHistory.map(m => ({ role: m.role, content: m.content })), { role: 'user', content }]
       let acc = ''

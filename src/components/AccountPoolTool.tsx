@@ -8,10 +8,12 @@ import { MarvisPoolPanel } from './MarvisPoolPanel'
 import { listMarvisAccounts } from '../core/marvis'
 import { AutoclawPoolPanel } from './AutoclawPoolPanel'
 import { listAutoclawAccounts } from '../core/autoclaw'
+import { DoubaoPoolPanel } from './DoubaoPoolPanel'
+import { listDoubaoAccounts } from '../core/doubaoPool'
 
 /**
  * AI 账户池（v0.1.615 卡片式）：国内/国外分组、横向排列卡片，卡带
- * 账号数/状态/积分，点卡进管理；解释小字删。未接渠道卡如实标待接入。
+ * 账号数/状态/积分，点卡进管理；解释小字删。九卡全部真状态。
  */
 export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAgents }: {
   sessionPwd: string
@@ -20,7 +22,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
   onBack: () => void
   onOpenAgents: () => void
 }) {
-  const [view, setView] = useState<'home' | 'wbpool' | 'marvis' | 'autoclaw' | 'antigravity' | 'codex'>('home')
+  const [view, setView] = useState<'home' | 'wbpool' | 'marvis' | 'autoclaw' | 'doubao' | 'kimi' | 'qwen' | 'antigravity' | 'codex'>('home')
   const metas = listPoolMeta()
   const state = getPoolState()
   const now = Date.now()
@@ -56,12 +58,26 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
     )
   }
 
-  if (view === 'antigravity' || view === 'codex') {
-    const name = view === 'antigravity' ? 'Antigravity' : 'Codex'
+  if (view === 'doubao') {
+    return (
+      <ToolShell wide title="豆包账号池" desc="" onBack={() => setView('home')}>
+        <DoubaoPoolPanel notify={notify} />
+      </ToolShell>
+    )
+  }
+
+  if (view === 'antigravity' || view === 'codex' || view === 'kimi' || view === 'qwen') {
+    const name = view === 'antigravity' ? 'Antigravity' : view === 'codex' ? 'Codex' : view === 'kimi' ? 'Kimi Code' : 'Qwen Code'
+    const quotaText = view === 'kimi' ? 'Plus 周额度，官方未开放查询，以 Kimi 内显示为准'
+      : view === 'qwen' ? '订阅额度，官方未开放查询，以 Qwen 内显示为准'
+      : '官方未开放查询，以 App 内显示为准'
+    const loginText = view === 'kimi' ? '在 Agent 工作台点 Kimi Code 自身登录（需 Plus）'
+      : view === 'qwen' ? '在 Agent 工作台点 Qwen Code 自身登录（需订阅）'
+      : '自身账号登录'
     return (
       <ToolShell wide title={name} desc="" onBack={() => setView('home')}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
-          {[['账号状态', '自身账号登录'], ['额度口径', '官方未开放查询，以 App 内显示为准'], ['派活', 'Agent 工作台执行']].map(([k, v]) => (
+          {[['账号状态', loginText], ['额度口径', quotaText], ['派活', 'Agent 工作台执行']].map(([k, v]) => (
             <div key={k} style={{ border: '1px solid var(--border)', borderRadius: 16, padding: 16, background: 'var(--panel, transparent)' }}>
               <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{k}</div>
               <div style={{ fontSize: 15, fontWeight: 700, marginTop: 4 }}>{v}</div>
@@ -106,8 +122,6 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
     </div>
   )
 
-  const pending = (name: string) => () => notify(`${name} 渠道待接入，接入后账号与积分在这里管理`)
-
   return (
     <ToolShell wide title="AI 账户池" desc="" onBack={onBack}>
       {row('国内', [
@@ -116,9 +130,9 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
           metas.length ? '已接入' : '未添加', metas.length > 0, () => setView('wbpool')),
         (() => { const ac = listAutoclawAccounts(); const total = ac.reduce((a, m) => a + (m.wallet?.total ?? 0), 0); const known = ac.some(m => m.wallet); return card('AutoClaw', [['账号', String(ac.length)], ['积分', known ? Math.round(total).toLocaleString() : '—']], ac.length ? '已接入' : '未添加', ac.length > 0, () => setView('autoclaw')) })(),
         (() => { const mv = listMarvisAccounts(); const avail = mv.reduce((a, m) => a + (m.wallet?.avail ?? 0), 0); const known = mv.some(m => m.wallet); return card('Marvis', [['账号', String(mv.length)], ['可用额度', known ? (avail >= 10000 ? `${(avail / 10000).toFixed(1)}万` : String(Math.round(avail))) : '—']], mv.length ? '已接入' : '未添加', mv.length > 0, () => setView('marvis')) })(),
-        card('豆包', [['账号', '—'], ['积分', '—']], '待接入', false, pending('豆包')),
-        card('Kimi Code', [['账号', '自身登录'], ['额度', 'Plus 起']], '待接入', false, pending('Kimi Code')),
-        card('Qwen Code', [['账号', '自身登录'], ['额度', '订阅为准']], '待接入', false, pending('Qwen Code')),
+        (() => { const db = listDoubaoAccounts(); return card('豆包', [['账号', String(db.length)], ['额度', db.some(a => a.quota) ? '已查询' : '—']], db.length ? '已接入' : '未添加', db.length > 0, () => setView('doubao')) })(),
+        card('Kimi Code', [['账号', '自身登录'], ['额度', 'Plus 周额度']], '工作台派活', true, () => setView('kimi')),
+        card('Qwen Code', [['账号', '自身登录'], ['额度', '订阅为准']], '工作台派活', true, () => setView('qwen')),
       ])}
       {row('国外', [
         card('Antigravity', [['账号', '自身登录'], ['额度', '官方为准']], '账号登录', true, () => setView('antigravity')),
