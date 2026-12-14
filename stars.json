@@ -1,5 +1,5 @@
 {
- "updatedAt": "2026-12-14T19:27:58.877Z",
+ "updatedAt": "2026-12-14T19:29:51.381Z",
  "date": "2026-12-15",
  "discovered": [
   {
@@ -34,7 +34,7 @@
   },
   {
    "repo": "Graphify-Labs/graphify",
-   "cat": "开发工具",
+   "cat": "AI",
    "plats": [],
    "desc": "Turn any codebase, with its docs, SQL schemas, configs, and PDFs, into a queryable knowle…"
   },
@@ -88,7 +88,7 @@
   },
   {
    "repo": "tt-a1i/archify",
-   "cat": "AI",
+   "cat": "开发工具",
    "plats": [],
    "desc": "Turn any idea, plan, or codebase into an interactive diagram or one-page answer: 10 diagr…"
   },
@@ -759,7 +759,7 @@
   },
   {
    "repo": "super-productivity/super-productivity",
-   "cat": "安全隐私",
+   "cat": "办公",
    "plats": [
     "windows",
     "macos",
@@ -1016,6 +1016,17 @@
    "cat": "系统工具",
    "plats": [],
    "desc": "A collection of essential TypeScript types"
+  },
+  {
+   "repo": "MODSetter/SurfSense",
+   "cat": "安全隐私",
+   "plats": [
+    "windows",
+    "macos",
+    "linux",
+    "docker"
+   ],
+   "desc": "Air-gapped, private AI for confidential documents. Open-source NotebookLM alternative tha…"
   },
   {
    "repo": "commitizen/cz-cli",
@@ -1449,16 +1460,6 @@
     "docker"
    ],
    "desc": "Self-hosted collection of powerful web-based tools for everyday tasks. No ads, no trackin…"
-  },
-  {
-   "repo": "aandrew-me/ytDownloader",
-   "cat": "下载工具",
-   "plats": [
-    "windows",
-    "macos",
-    "linux"
-   ],
-   "desc": "A modern, cross-platform video and audio downloader for YouTube and hundreds of other sit…"
   },
   {
    "repo": "openfilm/openfilm",
@@ -2022,152 +2023,6 @@
     ]
    }
   },
-  "aandrew-me/ytdownloader": {
-   "stars": 10860,
-   "forks": 951,
-   "language": "JavaScript",
-   "license": "GPL-3.0",
-   "homepage": "https://ytdn.netlify.app/",
-   "updatedAt": "2026-12-14T07:01:44Z",
-   "defaultBranch": "main",
-   "release": {
-    "tag": "v4.3.0",
-    "publishedAt": "2026-12-13T18:56:19Z",
-    "htmlUrl": "https://github.com/aandrew-me/ytDownloader/releases/tag/v4.3.0",
-    "assets": [
-     {
-      "name": "latest-linux-arm64.yml",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/latest-linux-arm64.yml",
-      "size": 705
-     },
-     {
-      "name": "latest-linux.yml",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/latest-linux.yml",
-      "size": 682
-     },
-     {
-      "name": "latest-mac.yml",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/latest-mac.yml",
-      "size": 500
-     },
-     {
-      "name": "latest.yml",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/latest.yml",
-      "size": 337
-     },
-     {
-      "name": "YTDownloader_Linux.AppImage",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Linux.AppImage",
-      "size": 137483032
-     },
-     {
-      "name": "YTDownloader_Linux.AppImage.zsync",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Linux.AppImage.zsync",
-      "size": 235188
-     },
-     {
-      "name": "YTDownloader_Linux.deb",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Linux.deb",
-      "size": 118665612
-     },
-     {
-      "name": "YTDownloader_Linux.rpm",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Linux.rpm",
-      "size": 103821402
-     },
-     {
-      "name": "YTDownloader_Linux.zip",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Linux.zip",
-      "size": 140957399
-     },
-     {
-      "name": "YTDownloader_Linux_arm64.AppImage",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Linux_arm64.AppImage",
-      "size": 135948972
-     },
-     {
-      "name": "YTDownloader_Linux_arm64.AppImage.zsync",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Linux_arm64.AppImage.zsync",
-      "size": 232575
-     },
-     {
-      "name": "YTDownloader_Linux_arm64.deb",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Linux_arm64.deb",
-      "size": 111040724
-     },
-     {
-      "name": "YTDownloader_Linux_arm64.rpm",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Linux_arm64.rpm",
-      "size": 97333397
-     },
-     {
-      "name": "YTDownloader_Linux_arm64.zip",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Linux_arm64.zip",
-      "size": 140084189
-     },
-     {
-      "name": "YTDownloader_Mac_arm64.dmg",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Mac_arm64.dmg",
-      "size": 169831373
-     },
-     {
-      "name": "YTDownloader_Mac_arm64.dmg.blockmap",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Mac_arm64.dmg.blockmap",
-      "size": 177712
-     },
-     {
-      "name": "YTDownloader_Mac_arm64.zip",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Mac_arm64.zip",
-      "size": 164692974
-     },
-     {
-      "name": "YTDownloader_Mac_arm64.zip.blockmap",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Mac_arm64.zip.blockmap",
-      "size": 172858
-     },
-     {
-      "name": "YTDownloader_Mac_x64.dmg",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Mac_x64.dmg",
-      "size": 177657087
-     },
-     {
-      "name": "YTDownloader_Mac_x64.dmg.blockmap",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Mac_x64.dmg.blockmap",
-      "size": 186969
-     },
-     {
-      "name": "YTDownloader_Mac_x64.zip",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Mac_x64.zip",
-      "size": 172332853
-     },
-     {
-      "name": "YTDownloader_Mac_x64.zip.blockmap",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Mac_x64.zip.blockmap",
-      "size": 180273
-     },
-     {
-      "name": "YTDownloader_Win.exe",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Win.exe",
-      "size": 128004464
-     },
-     {
-      "name": "YTDownloader_Win.exe.blockmap",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Win.exe.blockmap",
-      "size": 134354
-     },
-     {
-      "name": "YTDownloader_Win.msi",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Win.msi",
-      "size": 133738964
-     },
-     {
-      "name": "YTDownloader_Win.zip",
-      "url": "https://github.com/aandrew-me/ytDownloader/releases/download/v4.3.0/YTDownloader_Win.zip",
-      "size": 160769402
-     }
-    ]
-   }
-  },
   "activitywatch/activitywatch": {
    "stars": 20078,
    "forks": 1278,
@@ -2335,7 +2190,7 @@
    }
   },
   "addyosmani/agent-skills": {
-   "stars": 124741,
+   "stars": 124742,
    "forks": 13000,
    "language": "JavaScript",
    "license": "MIT",
@@ -2509,7 +2364,7 @@
    "language": "JavaScript",
    "license": "MIT",
    "homepage": "https://ecc.tools",
-   "updatedAt": "2026-12-14T19:26:53Z",
+   "updatedAt": "2026-12-14T19:28:44Z",
    "defaultBranch": "main",
    "release": {
     "tag": "v2.2.3",
@@ -3819,7 +3674,7 @@
    "language": "Rust",
    "license": "Apache-2.0",
    "homepage": "https://bevy.org",
-   "updatedAt": "2026-12-14T18:49:08Z",
+   "updatedAt": "2026-12-14T19:29:08Z",
    "defaultBranch": "main",
    "release": {
     "tag": "v0.20.1",
@@ -3834,7 +3689,7 @@
    "language": "TypeScript",
    "license": "NOASSERTION",
    "homepage": "https://bitwarden.com",
-   "updatedAt": "2026-12-14T19:25:16Z",
+   "updatedAt": "2026-12-14T19:29:08Z",
    "defaultBranch": "main",
    "release": {
     "tag": "web-v2026.11.3",
@@ -4221,7 +4076,7 @@
    "defaultBranch": "main"
   },
   "browser-use/browser-use": {
-   "stars": 123462,
+   "stars": 123463,
    "forks": 13836,
    "language": "Python",
    "license": "MIT",
@@ -4568,7 +4423,7 @@
    }
   },
   "career-ops-hq/career-ops": {
-   "stars": 88489,
+   "stars": 88490,
    "forks": 16082,
    "language": "JavaScript",
    "license": "MIT",
@@ -4577,7 +4432,7 @@
    "defaultBranch": "main"
   },
   "cathrynlavery/diagram-design": {
-   "stars": 82093,
+   "stars": 82094,
    "forks": 5670,
    "language": "HTML",
    "license": "MIT",
@@ -4606,7 +4461,7 @@
    "language": "TypeScript",
    "license": "AGPL-3.0",
    "homepage": "https://cherryai.com",
-   "updatedAt": "2026-12-14T19:12:16Z",
+   "updatedAt": "2026-12-14T19:28:55Z",
    "defaultBranch": "main"
   },
   "chromedevtools/chrome-devtools-mcp": {
@@ -5812,7 +5667,7 @@
    }
   },
   "dietrichgebert/ponytail": {
-   "stars": 213077,
+   "stars": 213078,
    "forks": 12782,
    "language": "JavaScript",
    "license": "MIT",
@@ -6346,7 +6201,7 @@
    }
   },
   "firecrawl/firecrawl": {
-   "stars": 220354,
+   "stars": 220355,
    "forks": 11619,
    "language": "TypeScript",
    "license": "AGPL-3.0",
@@ -6733,7 +6588,7 @@
    "language": "C++",
    "license": "MIT",
    "homepage": "https://llama.app",
-   "updatedAt": "2026-12-14T19:23:37Z",
+   "updatedAt": "2026-12-14T19:28:07Z",
    "defaultBranch": "master",
    "release": {
     "tag": "v1.1.1",
@@ -7848,12 +7703,12 @@
    "defaultBranch": "main"
   },
   "heygen-com/hyperframes": {
-   "stars": 103749,
+   "stars": 103750,
    "forks": 9857,
    "language": "TypeScript",
    "license": "Apache-2.0",
    "homepage": "https://hyperframes.studio",
-   "updatedAt": "2026-12-14T19:26:34Z",
+   "updatedAt": "2026-12-14T19:28:04Z",
    "defaultBranch": "main",
    "release": {
     "tag": "v0.10.44",
@@ -9631,7 +9486,7 @@
    "language": "Python",
    "license": "MIT",
    "homepage": "https://docs.langchain.com/langchain/",
-   "updatedAt": "2026-12-14T18:51:07Z",
+   "updatedAt": "2026-12-14T19:28:58Z",
    "defaultBranch": "master",
    "release": {
     "tag": "langchain-core==1.9.4",
@@ -9979,7 +9834,7 @@
    "release": null
   },
   "leonxlnx/taste-skill": {
-   "stars": 129259,
+   "stars": 129260,
    "forks": 8776,
    "language": "JavaScript",
    "license": "MIT",
@@ -11028,7 +10883,7 @@
    "language": "TypeScript",
    "license": "MIT",
    "homepage": "https://code.visualstudio.com",
-   "updatedAt": "2026-12-14T19:26:25Z",
+   "updatedAt": "2026-12-14T19:28:59Z",
    "defaultBranch": "main",
    "release": {
     "tag": "1.150.0",
@@ -11325,6 +11180,127 @@
     ]
    }
   },
+  "modsetter/surfsense": {
+   "stars": 17504,
+   "forks": 1736,
+   "language": "Python",
+   "license": "Apache-2.0",
+   "homepage": "https://www.surfsense.com",
+   "updatedAt": "2026-12-11T07:05:13Z",
+   "defaultBranch": "main",
+   "release": {
+    "tag": "v2.4.0",
+    "publishedAt": "2026-11-24T05:17:28Z",
+    "htmlUrl": "https://github.com/MODSetter/SurfSense/releases/tag/v2.4.0",
+    "assets": [
+     {
+      "name": "install.ps1",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/install.ps1",
+      "size": 11549
+     },
+     {
+      "name": "install.sh",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/install.sh",
+      "size": 16429
+     },
+     {
+      "name": "latest-linux.yml",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/latest-linux.yml",
+      "size": 715
+     },
+     {
+      "name": "latest-mac.yml",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/latest-mac.yml",
+      "size": 828
+     },
+     {
+      "name": "latest.yml",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/latest.yml",
+      "size": 363
+     },
+     {
+      "name": "release-linux.yml",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/release-linux.yml",
+      "size": 759
+     },
+     {
+      "name": "release-mac.yml",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/release-mac.yml",
+      "size": 596
+     },
+     {
+      "name": "release.yml",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/release.yml",
+      "size": 445
+     },
+     {
+      "name": "SHA256SUMS",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/SHA256SUMS",
+      "size": 1669
+     },
+     {
+      "name": "stable-linux.yml",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/stable-linux.yml",
+      "size": 650
+     },
+     {
+      "name": "stable-mac.yml",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/stable-mac.yml",
+      "size": 487
+     },
+     {
+      "name": "stable.yml",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/stable.yml",
+      "size": 336
+     },
+     {
+      "name": "SurfSense-arm64.dmg",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/SurfSense-arm64.dmg",
+      "size": 1132261282
+     },
+     {
+      "name": "SurfSense-arm64.dmg.blockmap",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/SurfSense-arm64.dmg.blockmap",
+      "size": 1177552
+     },
+     {
+      "name": "SurfSense-arm64.zip",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/SurfSense-arm64.zip",
+      "size": 1144452776
+     },
+     {
+      "name": "SurfSense-arm64.zip.blockmap",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/SurfSense-arm64.zip.blockmap",
+      "size": 1191501
+     },
+     {
+      "name": "SurfSense-Setup.exe",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/SurfSense-Setup.exe",
+      "size": 1082421112
+     },
+     {
+      "name": "SurfSense-Setup.exe.blockmap",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/SurfSense-Setup.exe.blockmap",
+      "size": 1128903
+     },
+     {
+      "name": "SurfSense.AppImage",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/SurfSense.AppImage",
+      "size": 1230341005
+     },
+     {
+      "name": "SurfSense.deb",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/SurfSense.deb",
+      "size": 1117661760
+     },
+     {
+      "name": "SurfSense.rpm",
+      "url": "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/SurfSense.rpm",
+      "size": 1047998109
+     }
+    ]
+   }
+  },
   "moond4rk/hackbrowserdata": {
    "stars": 15039,
    "forks": 1861,
@@ -11387,7 +11363,7 @@
    }
   },
   "morluto/rea": {
-   "stars": 499360,
+   "stars": 499361,
    "forks": 119885,
    "language": "TypeScript",
    "license": "MIT",
@@ -12145,7 +12121,7 @@
    "defaultBranch": "main"
   },
   "nidhinjs/prompt-master": {
-   "stars": 16899,
+   "stars": 16900,
    "forks": 1932,
    "language": "",
    "license": "MIT",
@@ -12182,7 +12158,7 @@
    "release": null
   },
   "obra/superpowers": {
-   "stars": 337783,
+   "stars": 337784,
    "forks": 30169,
    "language": "Shell",
    "license": "MIT",
@@ -12608,8 +12584,8 @@
    }
   },
   "openbmb/voxcpm": {
-   "stars": 44116,
-   "forks": 5032,
+   "stars": 44117,
+   "forks": 5033,
    "language": "Python",
    "license": "Apache-2.0",
    "homepage": "https://voxcpm.com",
@@ -12988,7 +12964,7 @@
    }
   },
   "panniantong/agent-reach": {
-   "stars": 120310,
+   "stars": 120311,
    "forks": 10921,
    "language": "Python",
    "license": "MIT",
@@ -13002,7 +12978,7 @@
    "language": "TypeScript",
    "license": "MIT",
    "homepage": "https://paperclip.ing",
-   "updatedAt": "2026-12-14T19:24:35Z",
+   "updatedAt": "2026-12-14T19:28:35Z",
    "defaultBranch": "master",
    "release": {
     "tag": "v2026.1207.0",
@@ -13297,7 +13273,7 @@
    }
   },
   "qbittorrent/qbittorrent": {
-   "stars": 42555,
+   "stars": 42556,
    "forks": 5136,
    "language": "C++",
    "license": "NOASSERTION",
@@ -15041,7 +15017,7 @@
    "language": "Rust",
    "license": "Apache-2.0",
    "homepage": "https://getartcraft.com/apps/filmcraft",
-   "updatedAt": "2026-12-14T16:49:08Z",
+   "updatedAt": "2026-12-14T19:29:21Z",
    "defaultBranch": "main",
    "release": {
     "tag": "v0.21.1",
@@ -15586,7 +15562,7 @@
    "language": "Python",
    "license": "Apache-2.0",
    "homepage": "https://streamlit.io",
-   "updatedAt": "2026-12-14T19:25:52Z",
+   "updatedAt": "2026-12-14T19:29:30Z",
    "defaultBranch": "develop",
    "release": {
     "tag": "1.68.0",
@@ -16685,7 +16661,7 @@
    "language": "TypeScript",
    "license": "NOASSERTION",
    "homepage": "https://affine.pro",
-   "updatedAt": "2026-12-14T19:20:08Z",
+   "updatedAt": "2026-12-14T19:28:22Z",
    "defaultBranch": "canary",
    "release": {
     "tag": "v0.27.4",
@@ -17152,7 +17128,7 @@
    }
   },
   "tt-a1i/archify": {
-   "stars": 110229,
+   "stars": 110230,
    "forks": 7609,
    "language": "JavaScript",
    "license": "Apache-2.0",
@@ -17390,7 +17366,7 @@
    }
   },
   "unclecode/crawl4ai": {
-   "stars": 88996,
+   "stars": 88997,
    "forks": 9314,
    "language": "Python",
    "license": "Apache-2.0",
@@ -18035,7 +18011,7 @@
    }
   },
   "ventoy/ventoy": {
-   "stars": 81898,
+   "stars": 81899,
    "forks": 5134,
    "language": "C",
    "license": "GPL-3.0",
@@ -18322,7 +18298,7 @@
    "language": "Python",
    "license": "Apache-2.0",
    "homepage": "https://vllm.ai",
-   "updatedAt": "2026-12-14T19:20:21Z",
+   "updatedAt": "2026-12-14T19:27:40Z",
    "defaultBranch": "main",
    "release": {
     "tag": "v0.35.0",
@@ -19140,7 +19116,7 @@
    }
   },
   "yt-dlp/yt-dlp": {
-   "stars": 215511,
+   "stars": 215514,
    "forks": 19170,
    "language": "Python",
    "license": "Unlicense",
