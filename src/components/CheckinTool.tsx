@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarCheck, ChevronDown, Loader2, LogOut, RefreshCw, Sparkles, UserPlus } from 'lucide-react'
+import { CalendarCheck, ChevronDown, KeyRound, Loader2, LogOut, RefreshCw, Sparkles, UserPlus } from 'lucide-react'
 import { ToolShell } from './WorkshopView'
 import { LegacyMigrationBanner } from './LegacyMigrationBanner'
 import { PlatformIcon } from './PlatformIcon'
@@ -20,7 +20,9 @@ import {
 import { getAutoCheckinEnabled, setAutoCheckinEnabled, readLastCheckinRun, summarizeCheckinRun, recordCheckinOutcome, clearLastCheckinRun, AUTO_KEY, type CheckinRun } from '../core/checkinRun'
 import { getPlatformEnabled, setPlatformEnabled, platformMeta, TOKEN_PLATFORM_IDS, type CheckinPlatformId } from '../core/checkinPlatforms'
 import { CHECKIN_TAB_LABELS, checkinTabCategories, visibleCheckinTabs, readSavedCheckinTab, saveCheckinTab, resolveCheckinTab, type CheckinRegionFilter } from '../core/checkinTabs'
-import { listTokenMeta, addTokenAccount, removeTokenAccount, loadTokenSecret, exportTokenCredentials, importTokenCredentials, type TokenAccountMeta } from '../core/tokenPool'
+import { listTokenMeta, addTokenAccount, upsertTokenAccount, removeTokenAccount, loadTokenSecret, exportTokenCredentials, importTokenCredentials, type TokenAccountMeta } from '../core/tokenPool'
+import { captureCheckinCredential, checkinLoginSupported } from '../core/checkinLogin'
+import { t } from '../core/i18n'
 import { saveExportFile } from '../core/saveFile'
 import { getTokenStatus, claimToken } from '../core/tokenCheckin'
 import type { CheckinStatus } from '../core/checkin'
@@ -165,6 +167,22 @@ function TokenPlatformSection({ id, sessionPwd, notify, onMetaChange }: { id: Ch
     setBusy('')
   }
 
+  const loginCapture = async (existing?: TokenRow) => {
+    setBusy(existing ? `relogin:${existing.meta.id}` : 'login-capture')
+    try {
+      const cred = await captureCheckinCredential(id)
+      const st = await getTokenStatus(id, cred)
+      if (st.state === 'unknown') { notify(t('登录凭据验证没通过，未保存：{msg}', { msg: st.message })); return }
+      const label = existing?.meta.label || labelInput.trim() || `${meta.name}账号`
+      const r = await upsertTokenAccount(id, label, cred, existing?.meta.id)
+      setAdding(false); setLabelInput('')
+      notify(r.updated ? t('已更新「{label}」的登录凭据', { label: r.meta.label }) : t('已添加{platform}账号：{label}', { platform: meta.name, label: r.meta.label }))
+      onMetaChange?.()
+      void refresh()
+    } catch (e) { notify(e instanceof Error ? e.message : t('登录获取失败，请重试')) }
+    setBusy('')
+  }
+
   return (
     <div style={{ marginTop: 16 }}>
       <PlatformGroupHead id={id} enabled={enabled} onToggle={v => { setEnabled(v); setPlatformEnabled(id, v); notify(v ? `${meta.name} 已加入自动签到` : `${meta.name} 已移出自动签到（批量签到会跳过）`) }} />
@@ -173,9 +191,14 @@ function TokenPlatformSection({ id, sessionPwd, notify, onMetaChange }: { id: Ch
           <PlatformIcon id={id} />
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 700, fontSize: 15 }}>{meta.name}</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{agg || '还没有账号：点「添加账号」，按使用说明粘贴凭据'}</div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{agg || (checkinLoginSupported(id) ? t('还没有账号：点「登录获取」登录官方页即可') : '还没有账号：点「添加账号」，按使用说明粘贴凭据')}</div>
           </div>
           {rows.length > 0 && <button className="btn sm ghost" onClick={() => setOpen(!showList)}>{showList ? '收起' : '展开'}</button>}
+          {checkinLoginSupported(id) && (
+            <button className="btn sm primary" disabled={busy === 'login-capture'} onClick={() => void loginCapture()}>
+              {busy === 'login-capture' ? <Loader2 size={14} className="spin" /> : <KeyRound size={14} />} {t('登录获取')}
+            </button>
+          )}
           <button className="btn sm" disabled={adding} onClick={() => setAdding(true)}><UserPlus size={14} /> 添加账号</button>
           {rows.length > 0 && (
             <button className="btn sm" disabled={busy === 'status'} onClick={() => void refresh()}>
@@ -220,7 +243,12 @@ function TokenPlatformSection({ id, sessionPwd, notify, onMetaChange }: { id: Ch
                     {busy === `claim:${r.meta.id}` ? <Loader2 size={14} className="spin" /> : <CalendarCheck size={14} />} 签到{r.status.points ? ` +${r.status.points}` : ''}
                   </button>
                 )}
-                <button className="btn sm ghost" style={{ flexShrink: 0, marginLeft: r.status?.state === 'claimable' ? 0 : 'auto' }} onClick={() => { removeTokenAccount(id, r.meta.id); onMetaChange?.(); void refresh(); notify('已移除该账号（本机凭据已删除）') }}>
+                {r.error && checkinLoginSupported(id) && (
+                  <button className="btn sm primary" style={{ marginLeft: 'auto', flexShrink: 0 }} disabled={busy === `relogin:${r.meta.id}`} onClick={() => void loginCapture(r)}>
+                    {busy === `relogin:${r.meta.id}` ? <Loader2 size={14} className="spin" /> : <KeyRound size={14} />} {t('重新登录')}
+                  </button>
+                )}
+                <button className="btn sm ghost" style={{ flexShrink: 0, marginLeft: r.status?.state === 'claimable' || (r.error && checkinLoginSupported(id)) ? 0 : 'auto' }} onClick={() => { removeTokenAccount(id, r.meta.id); onMetaChange?.(); void refresh(); notify('已移除该账号（本机凭据已删除）') }}>
                   <LogOut size={14} /> 移除
                 </button>
               </div>

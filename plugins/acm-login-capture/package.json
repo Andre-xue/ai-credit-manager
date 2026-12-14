@@ -1,0 +1,1 @@
+{"capacitor":{"android":{"src":"android"}},"description":"AI 魔方签到一键登录安卓插件：WebView 打开官方登录页，CookieManager 抓目标 cookie 回传","files":["android/"],"keywords":["capacitor","plugin","android"],"license":"MIT","name":"acm-login-capture","version":"0.1.0"}

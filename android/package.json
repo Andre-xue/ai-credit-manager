@@ -22,7 +22,8 @@
     "acm-screen-remote": "file:../plugins/acm-screen-remote",
     "acm-wol": "file:../plugins/acm-wol",
     "acm-tts": "file:../plugins/acm-tts",
-    "acm-direct-http": "file:../plugins/acm-direct-http"
+    "acm-direct-http": "file:../plugins/acm-direct-http",
+    "acm-login-capture": "file:../plugins/acm-login-capture"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.3"

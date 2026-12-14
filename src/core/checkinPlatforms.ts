@@ -7,6 +7,21 @@ export type CheckinPlatformId =
   | 'doubao' | 'lingxi' | 'dumate' | 'xiaohuanxiong' | 'teleagent'
   | 'qoder-cn' | 'qoder-intl'
 
+export interface CheckinLoginConfig {
+  /** 官方登录页（内嵌窗口打开，用户自己输账号密码） */
+  loginUrl: string
+  /** 读 Cookie 的目标地址 */
+  cookieUrl: string
+  /** value=只取目标 cookie 值；whole=整串 Cookie */
+  mode: 'value' | 'whole'
+  /** value 模式按序找的目标 cookie 名 */
+  cookieNames?: string[]
+  /** whole 模式必须包含其一才算登录成功 */
+  requiredAny?: string[]
+  /** 内嵌窗口允许跳转的域名后缀（官方登录及必要跳转域） */
+  allowedHosts: string[]
+}
+
 export interface CheckinPlatformMeta {
   id: CheckinPlatformId
   name: string
@@ -16,9 +31,11 @@ export interface CheckinPlatformMeta {
   unit: string
   /** 凭据获取与使用说明（签到页可折叠展开） */
   guide: string[]
+  /** 一键登录抓凭据配置；缺省=形态不适合（如 PAT），不提供按钮 */
+  login?: CheckinLoginConfig
 }
 
-const COOKIE_GUIDE_TAIL = '凭据只加密存在本机保险箱里，不上传、不云同步；失效了重新复制一次粘回来即可。'
+const COOKIE_GUIDE_TAIL = '凭据只加密存在本机保险箱里，不上传、不云同步；失效了点「重新登录」即可。'
 
 export const CHECKIN_PLATFORMS: CheckinPlatformMeta[] = [
   {
@@ -55,48 +72,47 @@ export const CHECKIN_PLATFORMS: CheckinPlatformMeta[] = [
   {
     id: 'doubao', name: '豆包', regionLabel: '国内', category: 'AI 助手', unit: '额度',
     guide: [
-      '每天签到 +200 体验额度。需要豆包的登录 Cookie，获取方法：',
-      '1. 电脑浏览器打开 doubao.com 并登录（要用个人账号，飞书/工作版账号没有签到任务）；',
-      '2. 按 F12 打开开发者工具，切到「应用（Application）」→「存储（Storage）」→「Cookie」→ doubao.com，把整行 Cookie 复制下来（也可以在「网络」页随便点一个请求，复制请求头里的 Cookie）；',
-      '3. 回到这里，点「添加账号」，把 Cookie 粘进去保存。',
+      '每天签到 +200 体验额度（个人账号，飞书/工作版没有签到任务）。点「登录获取」在官方页登录即可，凭据自动保存。',
+      '兜底：也可浏览器登录 doubao.com 后 F12 复制整行 Cookie，点「添加账号」粘贴。',
       COOKIE_GUIDE_TAIL,
     ],
+    login: { loginUrl: 'https://www.doubao.com/', cookieUrl: 'https://www.doubao.com/', mode: 'whole', requiredAny: ['sessionid', 'sessionid_ss', 'sid_tt', 'sid_guard'], allowedHosts: ['doubao.com', 'bytedance.com', 'feishu.cn', 'larksuite.com', 'snssdk.com'] },
   },
   {
     id: 'xiaohuanxiong', name: '商汤小浣熊', regionLabel: '国内', category: 'AI 助手', unit: '积分',
     guide: [
-      '小浣熊没有签到按钮：每日积分（免费版 300/天）是登录发放的，这里的「签到」是替你确认到账并把额度有效期续到 7 天。',
-      '需要登录令牌：浏览器打开 xiaohuanxiong.com 登录 → F12 开发者工具 →「应用」→ Cookie 里找 xhx_token，复制它的值（或整行 Cookie）→ 回来点「添加账号」粘进去。',
+      '每日积分登录发放，「签到」确认到账并续期。点「登录获取」在官方页登录即可。',
+      '兜底：也可 F12 复制 Cookie 里的 xhx_token 粘贴添加。',
       COOKIE_GUIDE_TAIL,
     ],
+    login: { loginUrl: 'https://xiaohuanxiong.com/', cookieUrl: 'https://xiaohuanxiong.com/', mode: 'value', cookieNames: ['xhx_token'], allowedHosts: ['xiaohuanxiong.com', 'sensetime.com'] },
   },
   {
     id: 'teleagent', name: '天翼 AI', regionLabel: '国内', category: 'AI 助手', unit: '积分',
     guide: [
-      '签到在 TeleAgent 的「积分福利社」里，每天有可领的奖励，这里会自动把能领的都领掉。',
-      '需要登录令牌：浏览器打开 agent.teleai.com.cn 登录 → F12 开发者工具 →「应用」→ Cookie 里找 operationToken，复制它的值（或整行 Cookie）→ 回来点「添加账号」粘进去。',
+      '签到在 TeleAgent「积分福利社」，这里自动领。点「登录获取」在官方页登录即可。',
+      '兜底：也可 F12 复制 Cookie 里的 operationToken 粘贴添加。',
       COOKIE_GUIDE_TAIL,
     ],
+    login: { loginUrl: 'https://agent.teleai.com.cn/', cookieUrl: 'https://agent.teleai.com.cn/', mode: 'value', cookieNames: ['operationToken'], allowedHosts: ['teleai.com.cn', '189.cn', 'chinatelecom.com.cn'] },
   },
   {
     id: 'lingxi', name: 'WPS 灵犀', regionLabel: '国内', category: 'AI 办公', unit: '智点',
     guide: [
-      '每天签到领智点。可以先下载 WPS 灵犀 App 登录，也可以直接用网页版：',
-      '1. 浏览器打开 lingxi.wps.cn 并登录；',
-      '2. F12 开发者工具 →「应用」→ Cookie 里找 wps_sid，复制它的值（或整行 Cookie）；',
-      '3. 回到这里，点「添加账号」粘进去保存。',
+      '每天签到领智点。点「登录获取」在官方页登录即可。',
+      '兜底：也可 F12 复制 Cookie 里的 wps_sid 粘贴添加。',
       COOKIE_GUIDE_TAIL,
     ],
+    login: { loginUrl: 'https://lingxi.wps.cn/', cookieUrl: 'https://lingxi.wps.cn/', mode: 'value', cookieNames: ['wps_sid'], allowedHosts: ['wps.cn', 'wps.com', 'kingsoft.com'] },
   },
   {
     id: 'dumate', name: '百度 DuMate', regionLabel: '国内', category: 'AI 办公', unit: '积分',
     guide: [
-      '每天签到领积分。可以先下载百度搭子（DuMate）App 登录，也可以直接用网页版：',
-      '1. 浏览器打开 console.bce.baidu.com 并登录百度账号；',
-      '2. F12 开发者工具 →「应用」→ Cookie，把整行 Cookie 复制下来（必须包含 bce-user-info 这一项，少了它领不了）；',
-      '3. 回到这里，点「添加账号」粘进去保存。',
+      '每天签到领积分。点「登录获取」在官方页登录即可。',
+      '兜底：也可 F12 复制整行 Cookie（须含 bce-user-info）粘贴添加。',
       COOKIE_GUIDE_TAIL,
     ],
+    login: { loginUrl: 'https://console.bce.baidu.com/', cookieUrl: 'https://console.bce.baidu.com/', mode: 'whole', requiredAny: ['bce-user-info'], allowedHosts: ['baidu.com'] },
   },
 ]
 

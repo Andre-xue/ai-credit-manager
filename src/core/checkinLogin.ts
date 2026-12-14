@@ -1,0 +1,82 @@
+import { platformMeta, type CheckinLoginConfig, type CheckinPlatformId } from './checkinPlatforms'
+import { isDesktopApp, isNativeApp } from './openExternal'
+import { registerPlugin } from '@capacitor/core'
+
+export const CHECKIN_LOGIN_EVENT = 'checkin-login-captured'
+
+export interface CapturedCookie { name: string; value: string }
+
+/** 从 cookie 列表按平台配置提取凭据；未登录/缺目标返回 null */
+export function extractCredential(cfg: CheckinLoginConfig, cookies: CapturedCookie[]): string | null {
+  const clean = cookies.filter(c => c.name && c.value)
+  if (!clean.length) return null
+  if (cfg.mode === 'value') {
+    for (const name of cfg.cookieNames ?? []) {
+      const hit = clean.find(c => c.name === name)
+      if (hit) return hit.value
+    }
+    return null
+  }
+  if (cfg.requiredAny?.length && !cfg.requiredAny.some(n => clean.some(c => c.name === n))) return null
+  return clean.map(c => `${c.name}=${c.value}`).join('; ')
+}
+
+/** 安卓 CookieManager 返回整串，解析后走同一提取逻辑 */
+export function extractCredentialFromString(cfg: CheckinLoginConfig, raw: string): string | null {
+  const cookies: CapturedCookie[] = []
+  for (const part of raw.split(/;\s*/)) {
+    const i = part.indexOf('=')
+    if (i > 0) cookies.push({ name: part.slice(0, i).trim(), value: part.slice(i + 1).trim() })
+  }
+  return extractCredential(cfg, cookies)
+}
+
+export function checkinLoginSupported(id: CheckinPlatformId): boolean {
+  return !!platformMeta(id).login && (isDesktopApp() || isNativeApp())
+}
+
+interface AcmLoginCapturePlugin {
+  capture(options: { url: string; cookieUrl: string; allowedHosts: string[]; cookieNames: string[]; requiredAny: string[]; mode: string; title: string }): Promise<{ cookie: string }>
+}
+const AcmLoginCapture = registerPlugin<AcmLoginCapturePlugin>('AcmLoginCapture')
+
+/** 打开官方登录页并等凭据抓到；失败抛中文原因（超时/关窗/不支持） */
+export async function captureCheckinCredential(id: CheckinPlatformId): Promise<string> {
+  const meta = platformMeta(id)
+  const cfg = meta.login
+  if (!cfg) throw new Error(`${meta.name}凭据是个人访问令牌（PAT），没有可抓的登录 Cookie，请按使用说明生成后粘贴`)
+  if (isNativeApp()) {
+    const r = await AcmLoginCapture.capture({
+      url: cfg.loginUrl, cookieUrl: cfg.cookieUrl, allowedHosts: cfg.allowedHosts,
+      cookieNames: cfg.cookieNames ?? [], requiredAny: cfg.requiredAny ?? [], mode: cfg.mode,
+      title: `${meta.name}登录`,
+    })
+    const cred = extractCredentialFromString(cfg, r.cookie || '')
+    if (!cred) throw new Error('没抓到登录凭据，请确认已登录成功后重试')
+    return cred
+  }
+  if (!isDesktopApp()) throw new Error('登录获取只在桌面/安卓 App 内可用，网页版请粘贴凭据')
+  const { invoke } = await import('@tauri-apps/api/core')
+  const { listen } = await import('@tauri-apps/api/event')
+  return new Promise<string>((resolve, reject) => {
+    let done = false
+    let unlisten: (() => void) | null = null
+    const timer = window.setTimeout(() => finish(new Error('登录超时（5 分钟），请重试')), 5 * 60_000)
+    const finish = (err: Error | null, cred?: string) => {
+      if (done) return
+      done = true
+      window.clearTimeout(timer)
+      unlisten?.()
+      if (err) reject(err); else resolve(cred!)
+    }
+    void listen<{ platform: string; outcome: string; credential?: string; message?: string }>(CHECKIN_LOGIN_EVENT, e => {
+      if (e.payload.platform !== id) return
+      if (e.payload.outcome === 'captured' && e.payload.credential) finish(null, e.payload.credential)
+      else finish(new Error(e.payload.message || '登录未完成，请重试'))
+    }).then(u => {
+      unlisten = u
+      if (done) { u(); return }
+      invoke('open_checkin_login', { platform: id }).catch(err => finish(new Error(err instanceof Error ? err.message : String(err))))
+    }).catch(err => finish(err instanceof Error ? err : new Error('监听登录结果失败')))
+  })
+}

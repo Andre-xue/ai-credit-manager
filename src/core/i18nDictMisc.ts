@@ -7,6 +7,13 @@
 import type { Lang } from './i18n'
 
 export const PART_MISC: Record<string, Partial<Record<Lang, string>>> = {
+  '登录获取': { 'zh-TW': '登入取得', en: 'Sign in to capture', ja: 'ログインして取得', ko: '로그인하여 가져오기' },
+  '重新登录': { 'zh-TW': '重新登入', en: 'Sign in again', ja: '再ログイン', ko: '다시 로그인' },
+  '还没有账号：点「登录获取」登录官方页即可': { 'zh-TW': '還沒有帳號：點「登入取得」登入官方頁即可', en: 'No account yet: tap Sign in to capture and sign in on the official page', ja: 'アカウントがありません：「ログインして取得」で公式ページにログインしてください', ko: '계정이 없습니다: 「로그인하여 가져오기」를 눌러 공식 페이지에서 로그인하세요' },
+  '登录凭据验证没通过，未保存：{msg}': { 'zh-TW': '登入憑據驗證沒通過，未保存：{msg}', en: 'Login credential failed verification, not saved: {msg}', ja: 'ログイン認証情報の検証に失敗したため保存していません：{msg}', ko: '로그인 자격 증명 검증에 실패하여 저장하지 않았습니다: {msg}' },
+  '已更新「{label}」的登录凭据': { 'zh-TW': '已更新「{label}」的登入憑據', en: 'Updated login credential for "{label}"', ja: '「{label}」のログイン認証情報を更新しました', ko: '「{label}」의 로그인 자격 증명을 업데이트했습니다' },
+  '已添加{platform}账号：{label}': { 'zh-TW': '已添加{platform}帳號：{label}', en: 'Added {platform} account: {label}', ja: '{platform}アカウントを追加しました：{label}', ko: '{platform} 계정을 추가했습니다: {label}' },
+  '登录获取失败，请重试': { 'zh-TW': '登入取得失敗，請重試', en: 'Sign-in capture failed, please retry', ja: 'ログイン取得に失敗しました。再試行してください', ko: '로그인 가져오기에 실패했습니다. 다시 시도하세요' },
   '指纹保存的凭据已失效，请输入主密码解锁': { 'zh-TW': '指紋保存的憑據已失效，請輸入主密碼解鎖', en: 'The fingerprint-saved credential has expired. Enter your master password', ja: '指紋で保存した認証情報が失効しました。マスターパスワードを入力してください', ko: '지문으로 저장된 자격 증명이 만료되었습니다. 마스터 비밀번호를 입력하세요' },
   '未通过{bio}验证，请输入主密码解锁': { 'zh-TW': '未通過{bio}驗證，請輸入主密碼解鎖', en: '{bio} verification failed. Enter your master password', ja: '{bio}認証に失敗しました。マスターパスワードを入力してください', ko: '{bio} 인증에 실패했습니다. 마스터 비밀번호를 입력하세요' },
   '或输入主密码解锁': { 'zh-TW': '或輸入主密碼解鎖', en: 'Or enter your master password', ja: 'またはマスターパスワードを入力', ko: '또는 마스터 비밀번호 입력' },

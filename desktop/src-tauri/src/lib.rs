@@ -7474,6 +7474,107 @@ fn open_epic_browser(app: tauri::AppHandle, url: String, title: String) -> Resul
     Ok("opened".into())
 }
 
+
+/// 签到一键登录抓凭据（v0.1.637）：无痕内嵌窗口开平台官方登录页，用户自己
+/// 输账号密码，轮询 cookies_for_url（含 HttpOnly），目标 cookie 出现后只把
+/// 凭据经事件发给主窗口并关窗。平台配置硬编码在此（域名白名单），前端只传
+/// 平台 id，不能借此开任意站点/读任意 cookie。凭据不写日志。
+const CHECKIN_LOGIN_LABEL: &str = "checkin-login";
+const CHECKIN_LOGIN_EVENT: &str = "checkin-login-captured";
+static CHECKIN_LOGIN_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+struct CheckinLoginCfg {
+    title: &'static str,
+    login_url: &'static str,
+    cookie_url: &'static str,
+    mode_whole: bool,
+    cookie_names: &'static [&'static str],
+    required_any: &'static [&'static str],
+    allowed_hosts: &'static [&'static str],
+}
+
+fn checkin_login_cfg(platform: &str) -> Option<CheckinLoginCfg> {
+    Some(match platform {
+        "doubao" => CheckinLoginCfg { title: "豆包登录 · AI 魔方", login_url: "https://www.doubao.com/", cookie_url: "https://www.doubao.com/", mode_whole: true, cookie_names: &[], required_any: &["sessionid", "sessionid_ss", "sid_tt", "sid_guard"], allowed_hosts: &["doubao.com", "bytedance.com", "feishu.cn", "larksuite.com", "snssdk.com"] },
+        "xiaohuanxiong" => CheckinLoginCfg { title: "商汤小浣熊登录 · AI 魔方", login_url: "https://xiaohuanxiong.com/", cookie_url: "https://xiaohuanxiong.com/", mode_whole: false, cookie_names: &["xhx_token"], required_any: &[], allowed_hosts: &["xiaohuanxiong.com", "sensetime.com"] },
+        "teleagent" => CheckinLoginCfg { title: "天翼 AI 登录 · AI 魔方", login_url: "https://agent.teleai.com.cn/", cookie_url: "https://agent.teleai.com.cn/", mode_whole: false, cookie_names: &["operationToken"], required_any: &[], allowed_hosts: &["teleai.com.cn", "189.cn", "chinatelecom.com.cn"] },
+        "lingxi" => CheckinLoginCfg { title: "WPS 灵犀登录 · AI 魔方", login_url: "https://lingxi.wps.cn/", cookie_url: "https://lingxi.wps.cn/", mode_whole: false, cookie_names: &["wps_sid"], required_any: &[], allowed_hosts: &["wps.cn", "wps.com", "kingsoft.com"] },
+        "dumate" => CheckinLoginCfg { title: "百度 DuMate 登录 · AI 魔方", login_url: "https://console.bce.baidu.com/", cookie_url: "https://console.bce.baidu.com/", mode_whole: true, cookie_names: &[], required_any: &["bce-user-info"], allowed_hosts: &["baidu.com"] },
+        _ => return None,
+    })
+}
+
+fn host_allowed(host: &str, allowed: &[&str]) -> bool {
+    allowed.iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
+#[tauri::command]
+fn open_checkin_login(app: tauri::AppHandle, platform: String) -> Result<String, String> {
+    let cfg = checkin_login_cfg(&platform).ok_or("该平台不支持登录获取")?;
+    let gen = CHECKIN_LOGIN_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    if let Some(w) = app.get_webview_window(CHECKIN_LOGIN_LABEL) {
+        let _ = w.close();
+    }
+    let parsed: tauri::Url = cfg.login_url.parse().map_err(|_| "登录地址不正确".to_string())?;
+    let allowed: Vec<String> = cfg.allowed_hosts.iter().map(|s| s.to_string()).collect();
+    let win = tauri::WebviewWindowBuilder::new(&app, CHECKIN_LOGIN_LABEL, tauri::WebviewUrl::External(parsed))
+        .title(cfg.title)
+        .inner_size(1080.0, 760.0)
+        .incognito(true)
+        .on_navigation(move |url| {
+            url.scheme() == "https"
+                && url.host_str().map(|h| allowed.iter().any(|d| h == d || h.ends_with(&format!(".{d}")))).unwrap_or(false)
+        })
+        .build()
+        .map_err(|e| format!("打开登录窗口失败：{e}"))?;
+    let _ = win.set_focus();
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let cookie_url: tauri::Url = match cfg.cookie_url.parse() { Ok(u) => u, Err(_) => return };
+        // 最多等 5 分钟；用户关窗即明示失败
+        for _ in 0..300 {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            if CHECKIN_LOGIN_GEN.load(std::sync::atomic::Ordering::SeqCst) != gen { return; }
+            let Some(w) = handle.get_webview_window(CHECKIN_LOGIN_LABEL) else {
+                if let Some(main) = handle.get_webview_window("main") {
+                    let _ = main.emit(CHECKIN_LOGIN_EVENT, serde_json::json!({
+                        "platform": platform, "outcome": "closed", "message": "登录窗口已关闭，未抓到凭据，可重试",
+                    }));
+                }
+                return;
+            };
+            let Ok(cookies) = w.cookies_for_url(cookie_url.clone()) else { continue };
+            let pairs: Vec<(String, String)> = cookies.iter()
+                .map(|c| (c.name().to_string(), c.value().to_string()))
+                .filter(|(_, v)| !v.is_empty())
+                .collect();
+            let credential: Option<String> = if cfg.mode_whole {
+                if cfg.required_any.iter().any(|n| pairs.iter().any(|(name, _)| name == n)) {
+                    Some(pairs.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join("; "))
+                } else { None }
+            } else {
+                cfg.cookie_names.iter().find_map(|n| pairs.iter().find(|(name, _)| name == n).map(|(_, v)| v.clone()))
+            };
+            if let Some(cred) = credential {
+                if let Some(main) = handle.get_webview_window("main") {
+                    let _ = main.emit(CHECKIN_LOGIN_EVENT, serde_json::json!({
+                        "platform": platform, "outcome": "captured", "credential": cred,
+                    }));
+                }
+                let _ = w.close();
+                return;
+            }
+        }
+        if let Some(w) = handle.get_webview_window(CHECKIN_LOGIN_LABEL) { let _ = w.close(); }
+        if let Some(main) = handle.get_webview_window("main") {
+            let _ = main.emit(CHECKIN_LOGIN_EVENT, serde_json::json!({
+                "platform": platform, "outcome": "timeout", "message": "登录超时（5 分钟），请重试",
+            }));
+        }
+    });
+    Ok("opened".into())
+}
+
 /// 图标显示模式：both（Dock+菜单栏）/ dock（仅 Dock，关主窗即退出）/ menubar（仅菜单栏）
 static ICON_MODE: OnceLock<std::sync::Mutex<String>> = OnceLock::new();
 
@@ -10185,7 +10286,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .register_uri_scheme_protocol("acmplugin", |_app, request| plugin_frame_response(request))
         .setup(|app| setup_desktop_shell(app))
-        .invoke_handler(tauri::generate_handler![proxy_usage, call_provider_api, call_provider_transcribe, send_notification, open_url, open_protocol_url, open_mic_settings, open_speech_settings, biometric_available, biometric_auth, choose_save_dir, write_file_to_dir, write_binary_to_dir, sync_file_read, sync_file_write, local_store_read, local_store_write, local_store_delete, icloud_drive_dir, video_thumb, media_thumb, asset_scope_allow, gallery_scan, photos_library_dir, update_fast_install, update_fast_download, update_install_downloaded, update_close_arm, update_close_proceed, update_diag_note, update_diag_read, update_diag_dir, photos_db_assets, photos_access_probe, is_app_installed, open_local_app, detect_local_services, get_system_memory_gb, check_local_service, start_local_service, stop_local_service, is_service_app_managed, qwentts_status, qwentts_setup, qwentts_test, qwentts_synthesize, qwentts_cancel_synthesize, tts_test_direct, tts_clone_direct, tts_synthesize_direct, edge_tts_synthesize, voicestudio_test, voicestudio_list, voicestudio_clone, voicestudio_synthesize, fetch_local_models, choose_model_file, ollama_embed, stop_service_by_port, reconcile_local_service, comfyui_api, comfyui_checkpoints, show_main, mini_hide, mini_refresh_balances, quit_app, set_window_glass, autostart_is_enabled, autostart_set, silent_start_get, silent_start_set, shortcuts_apply, mini_hover, mini_interacted, icon_display_apply, gateway_set_routes, gateway_start, gateway_stop, gateway_status, remote_start, remote_stop, remote_status, remote_set_devices, remote_pair_resolve, remote_respond, remote_local_ip, screen_cast_start, screen_cast_stop, screen_cast_status, remote_screen_set_keys, remote_screen_set_control, remote_desktop_set_self, remote_desktop_discover, remote_desktop_connect, remote_desktop_input, remote_desktop_disconnect, plugin_http, plugin_http_b64, plugin_http_media, plugin_frame_put, plugin_frame_remove, plugin_process_start, plugin_process_stop, plugin_process_running, plugin_process_output, skill_install, agent_detect, agent_launch_app, agent_account_probe, agent_account_create_dir, agent_account_delete_dir, agent_dsh_account_patch, agent_which, agent_agy_setup_entry, agent_agy_unlock_keychain, agent_agy_ensure_search_list, agent_list_sessions, agent_git_info, agent_worktree_add, agent_worktree_diff, agent_worktree_merge, agent_worktree_remove, agent_run_start, agent_run_poll, agent_run_stop, agent_vault_scan, agent_vault_baseline, agent_vault_poll, agent_vault_list, agent_vault_restore, agent_vault_delete_entries, agent_vault_prune, agent_vault_stats, agent_vault_delete_baseline, agent_attachment_write, agent_project_import, agent_task_result_list, open_external_path, mcp_start, mcp_write, mcp_read, mcp_stop, mcp_running, mcp_logs, list_media_apps, list_installed_apps, open_media_external, open_epic_browser, dlna::dlna_discover, dlna::dlna_play, dlna::dlna_pause, dlna::dlna_resume, dlna::dlna_stop, mail_imap::mail_imap_connect, mail_imap::mail_imap_cancel_connect, mail_imap::mail_imap_disconnect, mail_imap::mail_imap_list_folders, mail_imap::mail_imap_fetch_headers, mail_imap::mail_imap_fetch_message, mail_imap::mail_imap_fetch_structure, mail_imap::mail_imap_fetch_sections, mail_imap::mail_imap_store_flags, mail_imap::mail_imap_delete_messages, mail_imap::mail_imap_folder_counts, mail_imap::mail_imap_idle_start, mail_imap::mail_imap_idle_stop, mail_imap::mail_imap_search_all, mail_imap::mail_oauth_listen_start, mail_imap::mail_oauth_listen_result, mail_imap::mail_oauth_listen_stop, translator::translator_permissions, translator::translator_diag_note, translator::translator_request_accessibility, translator::translator_request_screen, translator::translator_open_settings, translator::translator_shortcuts_apply, translator::translator_get_selection, translator::translator_clipboard_write, translator::translator_clipboard_read, translator::translator_paste_text, translator::translator_show_pop, translator::translator_update_pop, translator::translator_show_input, translator::translator_pop_payload, translator::translator_hide_pop, translator::translator_pop_set_on_top, translator::translator_pop_geom_save, translator::translator_start_capture, translator::translator_capture_finish, translator::translator_capture_cancel, translator::agent_ax_trusted, translator::agent_app_probe, translator::agent_activate_app, translator::agent_paste_deliver])
+        .invoke_handler(tauri::generate_handler![proxy_usage, call_provider_api, call_provider_transcribe, send_notification, open_url, open_protocol_url, open_mic_settings, open_speech_settings, biometric_available, biometric_auth, choose_save_dir, write_file_to_dir, write_binary_to_dir, sync_file_read, sync_file_write, local_store_read, local_store_write, local_store_delete, icloud_drive_dir, video_thumb, media_thumb, asset_scope_allow, gallery_scan, photos_library_dir, update_fast_install, update_fast_download, update_install_downloaded, update_close_arm, update_close_proceed, update_diag_note, update_diag_read, update_diag_dir, photos_db_assets, photos_access_probe, is_app_installed, open_local_app, detect_local_services, get_system_memory_gb, check_local_service, start_local_service, stop_local_service, is_service_app_managed, qwentts_status, qwentts_setup, qwentts_test, qwentts_synthesize, qwentts_cancel_synthesize, tts_test_direct, tts_clone_direct, tts_synthesize_direct, edge_tts_synthesize, voicestudio_test, voicestudio_list, voicestudio_clone, voicestudio_synthesize, fetch_local_models, choose_model_file, ollama_embed, stop_service_by_port, reconcile_local_service, comfyui_api, comfyui_checkpoints, show_main, mini_hide, mini_refresh_balances, quit_app, set_window_glass, autostart_is_enabled, autostart_set, silent_start_get, silent_start_set, shortcuts_apply, mini_hover, mini_interacted, icon_display_apply, gateway_set_routes, gateway_start, gateway_stop, gateway_status, remote_start, remote_stop, remote_status, remote_set_devices, remote_pair_resolve, remote_respond, remote_local_ip, screen_cast_start, screen_cast_stop, screen_cast_status, remote_screen_set_keys, remote_screen_set_control, remote_desktop_set_self, remote_desktop_discover, remote_desktop_connect, remote_desktop_input, remote_desktop_disconnect, plugin_http, plugin_http_b64, plugin_http_media, plugin_frame_put, plugin_frame_remove, plugin_process_start, plugin_process_stop, plugin_process_running, plugin_process_output, skill_install, agent_detect, agent_launch_app, agent_account_probe, agent_account_create_dir, agent_account_delete_dir, agent_dsh_account_patch, agent_which, agent_agy_setup_entry, agent_agy_unlock_keychain, agent_agy_ensure_search_list, agent_list_sessions, agent_git_info, agent_worktree_add, agent_worktree_diff, agent_worktree_merge, agent_worktree_remove, agent_run_start, agent_run_poll, agent_run_stop, agent_vault_scan, agent_vault_baseline, agent_vault_poll, agent_vault_list, agent_vault_restore, agent_vault_delete_entries, agent_vault_prune, agent_vault_stats, agent_vault_delete_baseline, agent_attachment_write, agent_project_import, agent_task_result_list, open_external_path, mcp_start, mcp_write, mcp_read, mcp_stop, mcp_running, mcp_logs, list_media_apps, list_installed_apps, open_media_external, open_epic_browser, open_checkin_login, dlna::dlna_discover, dlna::dlna_play, dlna::dlna_pause, dlna::dlna_resume, dlna::dlna_stop, mail_imap::mail_imap_connect, mail_imap::mail_imap_cancel_connect, mail_imap::mail_imap_disconnect, mail_imap::mail_imap_list_folders, mail_imap::mail_imap_fetch_headers, mail_imap::mail_imap_fetch_message, mail_imap::mail_imap_fetch_structure, mail_imap::mail_imap_fetch_sections, mail_imap::mail_imap_store_flags, mail_imap::mail_imap_delete_messages, mail_imap::mail_imap_folder_counts, mail_imap::mail_imap_idle_start, mail_imap::mail_imap_idle_stop, mail_imap::mail_imap_search_all, mail_imap::mail_oauth_listen_start, mail_imap::mail_oauth_listen_result, mail_imap::mail_oauth_listen_stop, translator::translator_permissions, translator::translator_diag_note, translator::translator_request_accessibility, translator::translator_request_screen, translator::translator_open_settings, translator::translator_shortcuts_apply, translator::translator_get_selection, translator::translator_clipboard_write, translator::translator_clipboard_read, translator::translator_paste_text, translator::translator_show_pop, translator::translator_update_pop, translator::translator_show_input, translator::translator_pop_payload, translator::translator_hide_pop, translator::translator_pop_set_on_top, translator::translator_pop_geom_save, translator::translator_start_capture, translator::translator_capture_finish, translator::translator_capture_cancel, translator::agent_ax_trusted, translator::agent_app_probe, translator::agent_activate_app, translator::agent_paste_deliver])
         .build(tauri::generate_context!())
         .expect("error while running tauri application");
     // macOS：主窗口隐藏到菜单栏常驻后，点击 Dock 图标只会发来 Reopen 事件；

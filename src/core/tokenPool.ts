@@ -49,6 +49,23 @@ export async function addTokenAccount(platform: string, label: string, secret: s
   return meta
 }
 
+export async function updateTokenAccountSecret(platform: string, id: string, secret: string): Promise<boolean> {
+  const f = readFile()
+  const entry = (f[platform] ?? []).find(a => a.id === id)
+  if (!entry) return false
+  entry.cipher = await encryptLocalSecret(secret.trim())
+  writeFile(f)
+  return true
+}
+
+/** 登录获取保存：指定账号 id 或同名账号存在则更新凭据，不重复添加 */
+export async function upsertTokenAccount(platform: string, label: string, secret: string, existingId?: string): Promise<{ meta: TokenAccountMeta; updated: boolean }> {
+  const metas = listTokenMeta(platform)
+  const target = (existingId ? metas.find(m => m.id === existingId) : undefined) ?? metas.find(m => m.label === label.trim())
+  if (target && await updateTokenAccountSecret(platform, target.id, secret)) return { meta: target, updated: true }
+  return { meta: await addTokenAccount(platform, label, secret), updated: false }
+}
+
 export function removeTokenAccount(platform: string, id: string): void {
   const f = readFile()
   f[platform] = (f[platform] ?? []).filter(a => a.id !== id)
