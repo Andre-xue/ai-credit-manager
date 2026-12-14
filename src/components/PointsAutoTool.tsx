@@ -7,6 +7,7 @@ import { listPoolMeta, poolAccountStatuses, poolCredits } from '../core/wbPool'
 import { listMmMeta, mmAccountStatuses } from '../core/mmPool'
 import { listTokenMeta, loadTokenSecret } from '../core/tokenPool'
 import { listMarvisAccounts, refreshAllMarvisWallets } from '../core/marvis'
+import { listAutoclawAccounts, refreshAllAutoclawWallets } from '../core/autoclaw'
 import { getTokenStatus } from '../core/tokenCheckin'
 import { getAutoCheckinEnabled, setAutoCheckinEnabled, readLastCheckinRun, checkinRunIsToday } from '../core/checkinRun'
 import {
@@ -52,7 +53,6 @@ interface PlatformCard {
 }
 
 const STATUS_CARDS: PlatformCard[] = [
-  { id: 'autoclaw', name: 'AutoClaw', region: '国内', kind: 'status', statusText: '周福利自动到账 · 渠道接入排 P2', accountCount: 0 },
   { id: 'codex', name: 'Codex', region: '国外', kind: 'status', statusText: '额度自动刷新 · 以 App 内显示为准', accountCount: 0 },
   { id: 'antigravity', name: 'Antigravity', region: '国外', kind: 'status', statusText: '额度自动刷新 · 以 App 内显示为准', accountCount: 0 },
 ]
@@ -108,6 +108,7 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
       accountCount: accountCountOf(p.id),
     })),
     ...STATUS_CARDS,
+    (() => { const ac = listAutoclawAccounts(); const total = ac.reduce((a, m) => a + (m.wallet?.total ?? 0), 0); return { id: 'autoclaw', name: 'AutoClaw', region: '国内' as const, kind: 'status' as const, statusText: ac.length ? `积分自动到账 · 总积分 ${Math.round(total).toLocaleString()}` : '积分自动到账 · 未添加账号（账户池添加）', accountCount: ac.length } })(),
     (() => { const mv = listMarvisAccounts(); const avail = mv.reduce((a, m) => a + (m.wallet?.avail ?? 0), 0); return { id: 'marvis', name: 'Marvis', region: '国内' as const, kind: 'status' as const, statusText: mv.length ? `每日额度自动刷新 · 可用 ${avail >= 10000 ? `${(avail / 10000).toFixed(1)}万` : Math.round(avail)}` : '每日额度自动刷新 · 未添加账号（账户池添加）', accountCount: mv.length } })(),
   ]
 
@@ -137,6 +138,13 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
           setAccounts(listMarvisAccounts().map(a => ({
             label: a.label,
             detail: a.needsRelogin ? '需重新登录' : a.wallet ? `可用 ${a.wallet.avail >= 10000 ? `${(a.wallet.avail / 10000).toFixed(1)}万` : Math.round(a.wallet.avail)} · 已用 ${Math.round(a.wallet.used)} · ${a.wallet.resetEstimated ? '预计' : ''}${new Date(a.wallet.resetAt).toLocaleString()} 重置` : (a.walletError ?? '额度未查询'),
+          })))
+        } else if (selected === 'autoclaw') {
+          await refreshAllAutoclawWallets().catch(() => undefined)
+          if (dead) return
+          setAccounts(listAutoclawAccounts().map(a => ({
+            label: a.label,
+            detail: a.needsRelogin ? '需重新登录' : a.wallet ? `总积分 ${Math.round(a.wallet.total).toLocaleString()} · ${a.wallet.buckets.map(b => `${b.label} ${Math.round(b.balance)}`).join(' · ')}` : (a.walletError ?? '额度未查询'),
           })))
         } else if (selected === 'minimax') {
           const statuses = await mmAccountStatuses(sessionPwd || undefined).catch(() => [])

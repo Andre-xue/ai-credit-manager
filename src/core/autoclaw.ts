@@ -1,0 +1,401 @@
+import { encryptLocalSecret, decryptStoredSecret } from './deviceKey'
+import { httpCall, parseJson } from './checkin'
+import { md5Hex } from './marvis'
+import { recordPoolUsage } from './poolCore'
+
+/**
+ * AutoClaw 账户池渠道（v0.1.639）：依据 xdpool 审计协议事实独立实现。
+ * OpenAI 形网关 + md5 签名 + 必带 system 前缀；国内/国际双站不同账号；
+ * 钱包五桶。非公开接口冒充，可能封号/改版失效；凭据只存本机加密。
+ * 登录：国内短信验证码（官方 agent-login）+ 粘贴 token 兜底；
+ * 国际站 Z.ai OAuth 上游未解，只提供粘贴，不留假按钮。
+ */
+
+const APP_ID = '100003'
+const APP_KEY = '38d2391985e2369a5fb8227d8e6cd5e5'
+const SOURCE_ID = 'autoclaw'
+const SYSTEM_PREFIX = 'You are AutoClaw. Answer the user directly and concisely'
+
+export interface AutoclawSite { id: 'cn' | 'intl'; name: string; apiBase: string }
+export const AUTOCLAW_SITES: AutoclawSite[] = [
+  { id: 'cn', name: 'AutoClaw 国内', apiBase: 'https://autoglm-acceleration-api.zhipuai.cn' },
+  { id: 'intl', name: 'AutoClaw 国际', apiBase: 'https://autoglm-api.autoglm.ai' },
+]
+export const siteOf = (id: string): AutoclawSite => AUTOCLAW_SITES.find(s => s.id === id) ?? AUTOCLAW_SITES[0]
+
+export const AUTOCLAW_MODELS = [
+  { id: 'zai_glm-5.3-flash', name: 'GLM-5.3-Flash', free: true },
+  { id: 'zaicoding_glm-5.3', name: 'GLM-5.3 编程', free: false },
+  { id: 'zai_auto', name: 'Auto', free: false },
+  { id: 'zai_auto-fast', name: 'Auto 快速', free: false },
+]
+
+const WALLET_LABELS: Record<string, string> = {
+  reward: '奖励积分', daily: '每日积分', subscription: '签约积分', fuel_pack: '加油包积分', other: '其他积分',
+}
+
+export interface AutoclawSecret {
+  site: 'cn' | 'intl'
+  accessToken: string
+  refreshToken?: string
+  nickname?: string
+  expiresAt?: number
+}
+
+export interface AutoclawWallet {
+  buckets: { type: string; label: string; balance: number }[]
+  total: number
+  fetchedAt: number
+}
+
+export interface AutoclawAccountMeta {
+  id: string
+  label: string
+  site: 'cn' | 'intl'
+  wallet?: AutoclawWallet
+  walletError?: string
+  cooldownUntil?: number
+  lastError?: string
+  needsRelogin?: boolean
+}
+
+interface Entry extends AutoclawAccountMeta { cipher: string }
+const KEY = 'acm.autoclawpool.v1'
+const DEVICE_KEY = 'acm.autoclaw.device'
+
+function readFile(): Entry[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? '[]') as Entry[]
+    return Array.isArray(v) ? v : []
+  } catch { return [] }
+}
+function writeFile(list: Entry[]): void {
+  try { localStorage.setItem(KEY, JSON.stringify(list)) } catch { /* 忽略 */ }
+}
+export function listAutoclawAccounts(): AutoclawAccountMeta[] {
+  return readFile().map(({ cipher: _c, ...m }) => m)
+}
+export function hasAutoclawAccounts(): boolean { return readFile().length > 0 }
+
+function deviceId(): string {
+  let d = ''
+  try { d = localStorage.getItem(DEVICE_KEY) ?? '' } catch { /* 忽略 */ }
+  if (!d) {
+    d = crypto.randomUUID()
+    try { localStorage.setItem(DEVICE_KEY, d) } catch { /* 忽略 */ }
+  }
+  return d
+}
+
+export async function upsertAutoclawAccount(secret: AutoclawSecret, existingId?: string): Promise<{ meta: AutoclawAccountMeta; updated: boolean }> {
+  const list = readFile()
+  const label = secret.nickname || `${siteOf(secret.site).name}账号`
+  const existing = existingId ? list.find(a => a.id === existingId) : list.find(a => a.site === secret.site && a.label === label)
+  const cipher = await encryptLocalSecret(JSON.stringify(secret))
+  if (existing) {
+    existing.cipher = cipher
+    existing.label = label
+    existing.site = secret.site
+    existing.needsRelogin = false
+    existing.lastError = undefined
+    existing.cooldownUntil = undefined
+    writeFile(list)
+    const { cipher: _c, ...meta } = existing
+    return { meta, updated: true }
+  }
+  const entry: Entry = {
+    id: `ac-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`,
+    label, site: secret.site, cipher,
+  }
+  list.push(entry)
+  writeFile(list)
+  const { cipher: _c, ...meta } = entry
+  return { meta, updated: false }
+}
+
+export function removeAutoclawAccount(id: string): void {
+  writeFile(readFile().filter(a => a.id !== id))
+}
+
+async function loadSecret(id: string): Promise<AutoclawSecret | null> {
+  const entry = readFile().find(a => a.id === id)
+  if (!entry) return null
+  try {
+    const v = JSON.parse(await decryptStoredSecret(entry.cipher)) as AutoclawSecret
+    return v && v.accessToken ? v : null
+  } catch { return null }
+}
+
+function patchMeta(id: string, patch: Partial<AutoclawAccountMeta>): void {
+  const list = readFile()
+  const e = list.find(a => a.id === id)
+  if (!e) return
+  Object.assign(e, patch)
+  writeFile(list)
+}
+
+// ---------------- 签名与头 ----------------
+
+export function autoclawSign(timestamp: string): string {
+  return md5Hex(`${APP_ID}&${timestamp}&${APP_KEY}`)
+}
+
+function apiHeaders(secret: AutoclawSecret): Record<string, string> {
+  const ts = String(Date.now())
+  return {
+    Authorization: `Bearer ${secret.accessToken}`,
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    'x-app-id': APP_ID,
+    'x-timestamp': ts,
+    'x-sign': autoclawSign(ts),
+    'x-source-id': SOURCE_ID,
+    'x-client-version': '2.1.1',
+  }
+}
+
+function authHeaders(): Record<string, string> {
+  const sec = String(Math.floor(Date.now() / 1000))
+  return {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    'x-auth-appid': APP_ID,
+    'x-auth-timestamp': sec,
+    'x-auth-sign': autoclawSign(sec),
+    'x-lang': 'zh-CN',
+    'x-channel': 'official',
+  }
+}
+
+export function jwtExpiryMs(token: string): number | undefined {
+  try {
+    const part = token.split('.')[1]
+    if (!part) return undefined
+    const payload = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/'))) as { exp?: unknown }
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : undefined
+  } catch { return undefined }
+}
+
+export function parseAutoclawPaste(input: string): { accessToken?: string; refreshToken?: string } {
+  const text = input.trim()
+  if (!text) return {}
+  if (text.startsWith('{')) {
+    try {
+      const j = JSON.parse(text) as Record<string, unknown>
+      const access = j.accessToken ?? j.access_token ?? j.token
+      const refresh = j.refreshToken ?? j.refresh_token
+      return {
+        ...(typeof access === 'string' && access ? { accessToken: access.replace(/^Bearer\s+/i, '') } : {}),
+        ...(typeof refresh === 'string' && refresh ? { refreshToken: refresh.replace(/^Bearer\s+/i, '') } : {}),
+      }
+    } catch { return {} }
+  }
+  let access: string | undefined
+  let refresh: string | undefined
+  for (const line of text.split('\n')) {
+    const m = /^([A-Za-z_]+)\s*[:=]\s*(.+)$/.exec(line.trim())
+    if (!m) continue
+    const key = m[1].toLowerCase()
+    const value = m[2].replace(/^Bearer\s+/i, '').trim()
+    if (key === 'accesstoken' || key === 'access_token' || key === 'token') access = value
+    if (key === 'refreshtoken' || key === 'refresh_token') refresh = value
+  }
+  if (access || refresh) return { accessToken: access, refreshToken: refresh }
+  return { accessToken: text.replace(/^Bearer\s+/i, '') }
+}
+
+// ---------------- 登录 ----------------
+
+export async function autoclawSendCode(phone: string): Promise<void> {
+  const trimmed = phone.trim()
+  if (!/^1[3-9]\d{9}$/.test(trimmed)) throw new Error('手机号格式不正确')
+  const res = await httpCall('POST', `${siteOf('cn').apiBase}/userapi/v1/agent-send-code`, authHeaders(),
+    JSON.stringify({ phone: trimmed, source_id: SOURCE_ID, device_id: deviceId() }))
+  const json = parseJson(res.text)
+  const code = Number(json?.code ?? 0)
+  if (res.status !== 200 || (code !== 0 && code !== 200)) {
+    throw new Error(`验证码发送失败（HTTP ${res.status}）：${String(json?.msg ?? res.text.slice(0, 200))}`)
+  }
+}
+
+export async function autoclawLoginWithCode(phone: string, code: string): Promise<{ meta: AutoclawAccountMeta; updated: boolean }> {
+  const trimmedPhone = phone.trim()
+  const trimmedCode = code.trim()
+  if (!/^1[3-9]\d{9}$/.test(trimmedPhone)) throw new Error('手机号格式不正确')
+  if (!/^\d+$/.test(trimmedCode)) throw new Error('验证码必须是纯数字')
+  const res = await httpCall('POST', `${siteOf('cn').apiBase}/userapi/v1/agent-login`, authHeaders(),
+    JSON.stringify({ phone: trimmedPhone, code: Number(trimmedCode), source_id: SOURCE_ID, device_id: deviceId() }))
+  const json = parseJson(res.text)
+  const data = (json?.data ?? {}) as Record<string, unknown>
+  const access = typeof data.access_token === 'string' ? data.access_token.replace(/^Bearer\s+/i, '') : ''
+  if (!access) throw new Error(`登录失败（HTTP ${res.status}）：${String(json?.msg ?? res.text.slice(0, 200))}`)
+  const declared = typeof data.expires_at === 'number' ? data.expires_at
+    : typeof data.expires_in === 'number' ? Math.floor(Date.now() / 1000) + data.expires_in : undefined
+  const secret: AutoclawSecret = {
+    site: 'cn',
+    accessToken: access,
+    refreshToken: typeof data.refresh_token === 'string' ? data.refresh_token.replace(/^Bearer\s+/i, '') : undefined,
+    nickname: typeof data.user_name === 'string' && data.user_name ? data.user_name
+      : typeof data.user_phone === 'string' ? data.user_phone : trimmedPhone,
+    expiresAt: declared !== undefined ? (declared < 1e10 ? declared * 1000 : declared) : jwtExpiryMs(access),
+  }
+  const saved = await upsertAutoclawAccount(secret)
+  try { await refreshAutoclawWallet(saved.meta.id) } catch { /* 已标注 */ }
+  return saved
+}
+
+export async function autoclawAddByPaste(site: 'cn' | 'intl', paste: string): Promise<{ meta: AutoclawAccountMeta; updated: boolean }> {
+  const parsed = parseAutoclawPaste(paste)
+  if (!parsed.accessToken) throw new Error('没认出 access token，请粘贴 token 或含 accessToken/refreshToken 的 JSON')
+  const secret: AutoclawSecret = {
+    site, accessToken: parsed.accessToken, refreshToken: parsed.refreshToken,
+    expiresAt: jwtExpiryMs(parsed.accessToken),
+  }
+  const saved = await upsertAutoclawAccount(secret)
+  // 粘贴凭据先验钱包，验不过删掉不留假账号
+  try {
+    await refreshAutoclawWallet(saved.meta.id)
+  } catch (e) {
+    if (!saved.updated) removeAutoclawAccount(saved.meta.id)
+    throw new Error(`凭据验证失败，未保存：${e instanceof Error ? e.message : String(e)}`)
+  }
+  return saved
+}
+
+// ---------------- 续期 / 钱包 ----------------
+
+async function refreshSecret(id: string, secret: AutoclawSecret): Promise<AutoclawSecret> {
+  if (!secret.refreshToken) {
+    patchMeta(id, { needsRelogin: true, lastError: '凭据已过期且无 refresh token，请重新登录' })
+    throw new Error('AutoClaw 凭据已过期，请重新登录')
+  }
+  let lastError = ''
+  for (const path of ['/userapi/v1/refresh', '/agent-refresh']) {
+    const res = await httpCall('POST', `${siteOf(secret.site).apiBase}${path}`, authHeaders(),
+      JSON.stringify({ refresh_token: secret.refreshToken, source_id: SOURCE_ID, device_id: deviceId() }))
+    const json = parseJson(res.text)
+    const data = (json?.data ?? {}) as Record<string, unknown>
+    const access = typeof data.access_token === 'string' ? data.access_token.replace(/^Bearer\s+/i, '') : ''
+    if (access) {
+      const next: AutoclawSecret = {
+        ...secret,
+        accessToken: access,
+        refreshToken: typeof data.refresh_token === 'string' && data.refresh_token ? data.refresh_token.replace(/^Bearer\s+/i, '') : secret.refreshToken,
+        expiresAt: typeof data.expires_in === 'number' ? Date.now() + data.expires_in * 1000 : jwtExpiryMs(access),
+      }
+      await upsertAutoclawAccount(next, id)
+      return next
+    }
+    lastError = `HTTP ${res.status}：${String(json?.msg ?? res.text.slice(0, 160))}`
+  }
+  patchMeta(id, { needsRelogin: true, lastError: `续期失败，请重新登录（${lastError}）` })
+  throw new Error(`AutoClaw 续期失败，请重新登录（${lastError}）`)
+}
+
+async function ensureFresh(id: string): Promise<AutoclawSecret> {
+  const secret = await loadSecret(id)
+  if (!secret) throw new Error('AutoClaw 凭据读不出，请重新登录')
+  if (secret.expiresAt && secret.expiresAt - Date.now() < 5 * 60 * 1000) return refreshSecret(id, secret)
+  return secret
+}
+
+export function parseAutoclawWallet(body: Record<string, unknown> | null, now = Date.now()): AutoclawWallet | null {
+  if (!body) return null
+  const data = body.data
+  const rows = Array.isArray(data) ? data
+    : Array.isArray((data as Record<string, unknown> | undefined)?.wallets) ? (data as Record<string, unknown>).wallets as unknown[]
+    : null
+  if (!rows) return null
+  const buckets: AutoclawWallet['buckets'] = []
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue
+    const r = row as Record<string, unknown>
+    const type = String(r.walletType ?? r.type ?? 'other')
+    const balance = Number(r.balance ?? r.amount ?? 0)
+    if (!Number.isFinite(balance)) continue
+    buckets.push({ type, label: WALLET_LABELS[type] ?? type, balance })
+  }
+  return { buckets, total: buckets.reduce((a, b) => a + b.balance, 0), fetchedAt: now }
+}
+
+export async function refreshAutoclawWallet(id: string): Promise<AutoclawWallet> {
+  try {
+    const secret = await ensureFresh(id)
+    const ts = String(Date.now())
+    const headers = {
+      Authorization: `Bearer ${secret.accessToken}`,
+      Accept: 'application/json',
+      'x-app-id': APP_ID, 'x-timestamp': ts, 'x-sign': autoclawSign(ts), 'x-source-id': SOURCE_ID,
+    }
+    const res = await httpCall('GET', `${siteOf(secret.site).apiBase}/agent-assetmgr/api/v2/wallets?biz_app_id=${SOURCE_ID}`, headers)
+    const wallet = parseAutoclawWallet(parseJson(res.text))
+    if (!wallet) {
+      if (res.status === 401) patchMeta(id, { needsRelogin: true })
+      throw new Error(`钱包查询失败（HTTP ${res.status}）：${res.text.slice(0, 200)}`)
+    }
+    patchMeta(id, { wallet, walletError: undefined, needsRelogin: false })
+    return wallet
+  } catch (e) {
+    patchMeta(id, { walletError: e instanceof Error ? e.message : String(e) })
+    throw e
+  }
+}
+
+export async function refreshAllAutoclawWallets(): Promise<void> {
+  for (const a of listAutoclawAccounts()) {
+    try { await refreshAutoclawWallet(a.id) } catch { /* 已标注 */ }
+  }
+}
+
+// ---------------- 聊天 ----------------
+
+export function buildAutoclawMessages(messages: { role: string; content: string }[]): { role: string; content: string }[] {
+  const system = messages.find(m => m.role === 'system')?.content ?? ''
+  const rest = messages.filter(m => m.role !== 'system')
+  return [{ role: 'system', content: system ? `${SYSTEM_PREFIX}\n\n${system}` : SYSTEM_PREFIX }, ...rest]
+}
+
+export async function autoclawChat(
+  messages: { role: string; content: string }[],
+  opts: { model: string; onDelta?: (d: string) => void },
+): Promise<{ text: string; accountLabel: string }> {
+  const accounts = listAutoclawAccounts().filter(a => !a.needsRelogin)
+  if (!accounts.length) throw new Error('AutoClaw 账号池是空的，先到 AI 账户池添加 AutoClaw 账号')
+  const now = Date.now()
+  const ordered = [...accounts].sort((a, b) => (a.cooldownUntil ?? 0) - (b.cooldownUntil ?? 0))
+  let lastError = ''
+  for (const meta of ordered) {
+    if ((meta.cooldownUntil ?? 0) > now && ordered.some(a => (a.cooldownUntil ?? 0) <= now)) continue
+    try {
+      const secret = await ensureFresh(meta.id)
+      const body = JSON.stringify({ model: opts.model, messages: buildAutoclawMessages(messages), stream: true })
+      const res = await httpCall('POST', `${siteOf(secret.site).apiBase}/autoclaw-proxy/proxy/autoclaw/chat/completions`,
+        { ...apiHeaders(secret), Accept: 'text/event-stream' }, body)
+      let content = ''
+      for (const line of res.text.split('\n')) {
+        const t = line.trim()
+        if (!t.startsWith('data:')) continue
+        const payload = t.slice(5).trim()
+        if (!payload || payload === '[DONE]') continue
+        try {
+          const j = JSON.parse(payload) as { choices?: { delta?: { content?: string } }[] }
+          content += j.choices?.[0]?.delta?.content ?? ''
+        } catch { /* 跳过 */ }
+      }
+      if (res.status === 200 && content) {
+        if (opts.onDelta) opts.onDelta(content)
+        patchMeta(meta.id, { lastError: undefined, cooldownUntil: undefined })
+        recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${meta.label}`, model: opts.model, ok: true, attempt: 1, chars: content.length })
+        return { text: content, accountLabel: meta.label }
+      }
+      if (res.status === 401) patchMeta(meta.id, { needsRelogin: true, lastError: '登录态过期，请重新登录' })
+      else if (res.status === 403 || res.status === 429) patchMeta(meta.id, { cooldownUntil: Date.now() + 30 * 60 * 1000, lastError: '额度不足或限流，冷却 30 分钟' })
+      lastError = `AutoClaw ${meta.label} 失败（HTTP ${res.status}）：${res.text.slice(0, 200)}`
+      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${meta.label}`, model: opts.model, ok: false, attempt: 1, chars: 0 })
+    } catch (e) {
+      lastError = e instanceof Error ? e.message : String(e)
+      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${meta.label}`, model: opts.model, ok: false, attempt: 1, chars: 0 })
+    }
+  }
+  throw new Error(lastError || 'AutoClaw 全部账号不可用')
+}

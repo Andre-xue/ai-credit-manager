@@ -1,0 +1,82 @@
+import { useState } from 'react'
+import {
+  listAutoclawAccounts, autoclawSendCode, autoclawLoginWithCode, autoclawAddByPaste,
+  refreshAutoclawWallet, removeAutoclawAccount, AUTOCLAW_MODELS, siteOf,
+} from '../core/autoclaw'
+
+/** AutoClaw 账户池管理（v0.1.639）：国内短信登录、双站粘贴兜底、钱包五桶。 */
+export function AutoclawPoolPanel({ notify }: { notify: (msg: string) => void }) {
+  const [nonce, setNonce] = useState(0)
+  const [busy, setBusy] = useState('')
+  const [phone, setPhone] = useState('')
+  const [code, setCode] = useState('')
+  const [codeSent, setCodeSent] = useState(false)
+  const [pasteSite, setPasteSite] = useState<'cn' | 'intl'>('cn')
+  const [paste, setPaste] = useState('')
+  const accounts = listAutoclawAccounts()
+  void nonce
+  const bump = () => setNonce(n => n + 1)
+
+  const run = async (key: string, fn: () => Promise<string>) => {
+    setBusy(key)
+    try { notify(await fn()) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+    setBusy('')
+    bump()
+  }
+
+  return (
+    <div>
+      <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 12 }}>
+        非公开接口冒充官方客户端，可能封号或改版失效；凭据只存本机加密。国内站短信登录，国际站粘贴 token。模型在 AI 助手免费分类选用。
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+        <input className="input" placeholder="国内手机号" value={phone} onChange={e => setPhone(e.target.value)} style={{ width: 160 }} />
+        <button className="btn" disabled={!!busy} onClick={() => void run('send', async () => { await autoclawSendCode(phone); setCodeSent(true); return '验证码已发送' })}>
+          {busy === 'send' ? '发送中…' : codeSent ? '重新发送验证码' : '发送验证码'}
+        </button>
+        <input className="input" placeholder="验证码" value={code} onChange={e => setCode(e.target.value)} style={{ width: 110 }} />
+        <button className="btn primary" disabled={!!busy} onClick={() => void run('login', async () => {
+          const r = await autoclawLoginWithCode(phone, code)
+          return r.updated ? `AutoClaw 账号「${r.meta.label}」凭据已更新` : `AutoClaw 账号「${r.meta.label}」已加入账户池`
+        })}>{busy === 'login' ? '登录中…' : '短信登录添加'}</button>
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+        <select className="input" value={pasteSite} onChange={e => setPasteSite(e.target.value as 'cn' | 'intl')} style={{ width: 130 }}>
+          <option value="cn">国内站</option>
+          <option value="intl">国际站</option>
+        </select>
+        <input className="input" placeholder="粘贴 access token 或 JSON" value={paste} onChange={e => setPaste(e.target.value)} style={{ flex: 1, minWidth: 200 }} />
+        <button className="btn" disabled={!!busy || !paste.trim()} onClick={() => void run('paste', async () => {
+          const r = await autoclawAddByPaste(pasteSite, paste)
+          setPaste('')
+          return `AutoClaw 账号「${r.meta.label}」已加入账户池`
+        })}>粘贴添加</button>
+      </div>
+      {!accounts.length && <div style={{ fontSize: 13, color: 'var(--text-3)' }}>还没有 AutoClaw 账号。</div>}
+      <div style={{ display: 'grid', gap: 10 }}>
+        {accounts.map(a => (
+          <div key={a.id} style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontWeight: 700, flex: 1, minWidth: 0 }}>{a.label}</span>
+              <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{siteOf(a.site).name}</span>
+              {a.needsRelogin && <span style={{ fontSize: 11, color: '#dc2626', fontWeight: 700 }}>需重新登录</span>}
+              {a.cooldownUntil && a.cooldownUntil > Date.now() && <span style={{ fontSize: 11, color: '#d97706', fontWeight: 700 }}>冷却中</span>}
+              <button className="btn sm" disabled={busy === a.id} onClick={() => void run(a.id, async () => { await refreshAutoclawWallet(a.id); return '额度已刷新' })}>刷新额度</button>
+              <button className="btn sm" onClick={() => { if (confirm(`移除 AutoClaw 账号「${a.label}」？`)) { removeAutoclawAccount(a.id); bump() } }}>移除</button>
+            </div>
+            <div style={{ display: 'flex', gap: 16, marginTop: 10, flexWrap: 'wrap', fontSize: 13 }}>
+              {a.wallet ? (<>
+                <span>总积分 <b>{Math.round(a.wallet.total).toLocaleString()}</b></span>
+                {a.wallet.buckets.map(b => <span key={b.type} style={{ color: 'var(--text-3)' }}>{b.label} {Math.round(b.balance).toLocaleString()}</span>)}
+              </>) : <span style={{ color: 'var(--text-3)' }}>额度未查询</span>}
+            </div>
+            {(a.walletError || a.lastError) && <div style={{ fontSize: 12, color: '#dc2626', marginTop: 6 }}>{a.walletError ?? a.lastError}</div>}
+          </div>
+        ))}
+      </div>
+      <div style={{ marginTop: 16, fontSize: 12, color: 'var(--text-3)' }}>
+        模型：{AUTOCLAW_MODELS.map(m => `${m.name}${m.free ? '（免费）' : ''}`).join(' · ')}
+      </div>
+    </div>
+  )
+}
