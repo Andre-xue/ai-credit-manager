@@ -1,6 +1,7 @@
 name: Update stars.json
 
-# v0.1.623：排行/Skill 星数由 Actions 每日用 GITHUB_TOKEN 拉取写 stars.json，
+# v0.1.623 起排行/Skill 星数由 Actions 每日用 GITHUB_TOKEN 拉取写 stars.json，
+# 642 起同 workflow 按分类 topic 自动发现高星新项目（Skill 验 SKILL.md）合并入榜，
 # App 只拉 raw 文件，不再直连 api.github.com（未登录限额共享 IP 必撞 403）。
 on:
   schedule:
@@ -12,6 +13,7 @@ on:
       - 'src/core/githubRank.ts'
       - 'src/core/skillLib.ts'
       - 'scripts/update-stars.mjs'
+      - 'scripts/discover-lib.mjs'
       - '.github/workflows/update-stars.yml'
 
 permissions:

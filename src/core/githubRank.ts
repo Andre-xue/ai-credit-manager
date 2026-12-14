@@ -145,7 +145,7 @@ export function mergeGh(seed: RankSeed, gh?: GhRepo): RankItem {
 }
 
 // v2：623 换数据源，旧缓存（fork 全 0、无 Release）作废重拉
-const CACHE_KEY = 'acm.githubRank.v2'
+const CACHE_KEY = 'acm.githubRank.v3' // v3：642 自动发现项目入榜，旧缓存无 discovered 作废重拉
 export interface RankCache { at: number; dataAt: number; items: RankItem[] }
 export function loadRankCache(): RankCache | null {
   try { const raw = localStorage.getItem(CACHE_KEY); return raw ? JSON.parse(raw) as RankCache : null } catch { return null }
@@ -167,7 +167,44 @@ export interface RepoMeta {
   defaultBranch?: string
   release?: LatestRelease | null
 }
-export interface StarsFile { updatedAt: string; date: string; repos: Record<string, RepoMeta> }
+export interface StarsFile {
+  updatedAt: string; date: string; repos: Record<string, RepoMeta>
+  /** 642 自动发现的排行项目（Search API 每日发现，人工精选优先不被覆盖） */
+  discovered?: RankSeed[]
+  /** 642 自动发现的 Skill（验过 SKILL.md；形状见 skillLib，解析在那边） */
+  skillDiscovered?: unknown[]
+}
+
+const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
+/** 校验自动发现条目：分类/平台/仓库名不合规直接丢，不编造 */
+export function sanitizeDiscovered(raw: unknown): RankSeed[] {
+  if (!Array.isArray(raw)) return []
+  const plats = new Set(['windows', 'macos', 'linux', 'android', 'ios', 'docker'])
+  const out: RankSeed[] = []
+  for (const d of raw as Partial<RankSeed>[]) {
+    if (!d || typeof d.repo !== 'string' || !REPO_RE.test(d.repo)) continue
+    if (!RANK_CATS.includes(d.cat as RankCat)) continue
+    out.push({
+      repo: d.repo, cat: d.cat as RankCat,
+      plats: Array.isArray(d.plats) ? d.plats.filter(p => plats.has(p)) : [],
+      desc: typeof d.desc === 'string' && d.desc ? d.desc : d.repo.split('/')[1],
+    })
+  }
+  return out
+}
+
+/** 合并去重封顶：人工精选优先（同 repo 自动版丢弃），自动项按星降序补入至总上限 */
+export function mergeSeeds<T extends { repo: string }>(manual: T[], discovered: T[], totalCap: number, starsOf: (repo: string) => number): T[] {
+  const seen = new Set(manual.map(m => m.repo.toLowerCase()))
+  const extra: T[] = []
+  for (const d of [...discovered].sort((a, b) => starsOf(b.repo) - starsOf(a.repo))) {
+    const key = d.repo.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key); extra.push(d)
+  }
+  return [...manual, ...extra].slice(0, totalCap)
+}
+export const RANK_TOTAL_CAP = 300
 
 /** 解析并校验 stars.json；形状不对直接抛错，由调用方走缓存/种子兜底 */
 export function parseStarsFile(data: unknown): StarsFile {
@@ -175,7 +212,11 @@ export function parseStarsFile(data: unknown): StarsFile {
   if (!d || typeof d !== 'object' || !d.repos || typeof d.repos !== 'object' || !Object.keys(d.repos).length) {
     throw new Error('stars.json 形状不对')
   }
-  return { updatedAt: d.updatedAt ?? '', date: d.date ?? '', repos: d.repos }
+  return {
+    updatedAt: d.updatedAt ?? '', date: d.date ?? '', repos: d.repos,
+    discovered: sanitizeDiscovered(d.discovered),
+    skillDiscovered: Array.isArray(d.skillDiscovered) ? d.skillDiscovered : [],
+  }
 }
 
 /** 拉 raw stars.json（手动刷新加时间戳绕 CDN 缓存）；失败抛错由调用方兜底 */
@@ -201,9 +242,13 @@ export async function fetchRepoMeta(repos: string[], force = false): Promise<Rep
 export interface RankFetchResult { items: RankItem[]; dataAt: number; date: string }
 /** 拉 stars.json 出全目录；失败由调用方用缓存/种子兜底，永不空表 */
 export async function fetchRankItems(force = false): Promise<RankFetchResult> {
-  const { found, dataAt, date } = await fetchRepoMeta(RANK_CATALOG.map(s => s.repo), force)
-  const items = RANK_CATALOG.map(s => {
-    const m = found.get(s.repo.toLowerCase())
+  const file = await fetchStarsFile(force)
+  const dataAt = Date.parse(file.updatedAt) || Date.now()
+  const date = file.date
+  const seeds = mergeSeeds(RANK_CATALOG, file.discovered ?? [], RANK_TOTAL_CAP,
+    repo => file.repos[repo.toLowerCase()]?.stars ?? 0)
+  const items = seeds.map(s => {
+    const m = file.repos[s.repo.toLowerCase()]
     return {
       ...s, stars: m?.stars ?? s.seedStars ?? 0, forks: m?.forks ?? s.seedForks ?? 0,
       language: m?.language ?? '', license: m?.license ?? '', homepage: m?.homepage ?? '',
@@ -325,7 +370,8 @@ export function groupAssets(assets: ReleaseAsset[]): AssetGroups {
  * 命令只显示作者 README 里该平台的真安装命令，见 extractInstallCommands）。
  */
 export function installSteps(item: RankItem, plat: RankPlat): { supported: boolean; steps: string[] } {
-  const supported = item.plats.includes(plat)
+  // 自动发现项目平台判断不了时 plats 为空=未知：不冒充不支持，照常给该平台真下载/作者命令
+  const supported = item.plats.length === 0 || item.plats.includes(plat)
   if (!supported) return { supported, steps: ['该项目暂无此平台官方版，不提供假下载；可看仓库 README 是否有社区移植。'] }
   switch (plat) {
     case 'docker': return { supported, steps: ['下方为作者 README 里的实际 Docker 部署命令。'] }

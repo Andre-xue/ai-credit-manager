@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Star, GitFork, RefreshCw, Copy, Download, ExternalLink, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import { SearchToggle } from './SearchToggle'
+import { FoldFilterRow } from './FoldFilter'
 import {
   RANK_PLATS, RANK_CATS, filterRank, rankPage, fetchRankItems, loadRankCache, isCacheToday,
   assetArch, assetPlatLabel, assetPurpose, groupAssets, installSteps, seedRankItems, SEED_DATE,
@@ -63,18 +64,18 @@ export function GithubRankTool({ notify, onBack }: { notify: (m: string) => void
         <SearchToggle value={query} placeholder="搜项目…" label="搜项目" onChange={v => pick(() => setQuery(v))} />
       </div>
       {note && <div className="gr-note">{note}</div>}
-      <div className="gr-plats chip-grid-plats" role="tablist" aria-label="平台">
-        {RANK_PLATS.map(p => (
-          <button key={p.id} role="tab" aria-selected={plat === p.id} className={`gr-tab ${plat === p.id ? 'on' : ''}`}
-            onClick={() => pick(() => setPlat(p.id))}>{p.name}</button>
-        ))}
-      </div>
-      <div className="gr-cats" role="tablist" aria-label="分类">
-        {['全部', ...RANK_CATS].map(c => (
-          <button key={c} role="tab" aria-selected={cat === c} className={`gr-cat ${cat === c ? 'on' : ''}`}
-            onClick={() => pick(() => setCat(c))}>{c}</button>
-        ))}
-      </div>
+      <FoldFilterRow groups={[
+        {
+          id: 'plat', ariaLabel: '平台', value: plat,
+          options: RANK_PLATS.map(p => ({ value: p.id, label: p.name })),
+          onPick: v => pick(() => setPlat(v as RankPlat | 'all')),
+        },
+        {
+          id: 'cat', ariaLabel: '分类', value: cat,
+          options: ['全部', ...RANK_CATS].map(c => ({ value: c, label: c })),
+          onPick: v => pick(() => setCat(v)),
+        },
+      ]} />
       {pageItems.length === 0 ? (
         <div className="gr-empty">{busy ? '正在更新排行…' : '没有匹配的项目，换个平台或分类看看。'}</div>
       ) : (
@@ -159,7 +160,7 @@ function RankDetail({ item, notify, onBack }: { item: RankItem; notify: (m: stri
             <span><GitFork size={14} /> Fork {item.forks.toLocaleString()}</span>
             {item.language && <span>语言 {item.language}</span>}
             {item.license && <span>许可证 {item.license}</span>}
-            <span>平台 {item.plats.map(p => PLAT_NAME[p]).join(' / ')}</span>
+            <span>平台 {item.plats.length ? item.plats.map(p => PLAT_NAME[p]).join(' / ') : '未知'}</span>
             {rel && <span>最新版 {rel.tag}（{rel.publishedAt.slice(0, 10)}）</span>}
             {item.updatedAt && <span>最近更新 {item.updatedAt.slice(0, 10)}</span>}
           </div>

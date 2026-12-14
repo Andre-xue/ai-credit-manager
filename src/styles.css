@@ -4439,3 +4439,14 @@ html.pop-dragging .ai-model-pop {
  .sk-region-row{grid-template-columns:repeat(3,minmax(0,1fr))!important}
  .chip-grid>*{font-size:12px}
 }
+
+/* v0.1.642 折叠式筛选：每组一个按钮（文字=选中项），展开胶囊统一大小不截断 */
+.fold-row{display:grid;gap:8px}
+.fold-btn{height:34px;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:999px;padding:0 14px;cursor:pointer;font:inherit;font-size:13px;white-space:nowrap}
+.fold-btn .fold-chev{flex:none;color:var(--text-3);transition:transform .18s ease}
+.fold-btn.open{border-color:var(--primary);color:var(--primary)}
+.fold-btn.open .fold-chev{transform:rotate(180deg);color:var(--primary)}
+.fold-panel{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.fold-chip{height:34px;min-width:0;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:10px;padding:0 6px;cursor:pointer;font:inherit;font-size:13px;text-align:center;white-space:nowrap}
+.fold-chip.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+@media (max-width:760px){.fold-row{gap:6px}.fold-btn{height:32px;font-size:12.5px}.fold-panel{gap:6px;grid-template-columns:repeat(auto-fill,minmax(88px,1fr))}.fold-chip{height:32px;font-size:12px}}

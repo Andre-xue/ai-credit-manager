@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   AI_PRODUCTS, SKILL_CATALOG, SKILL_FUNCS, USAGES, productsInScope, companiesInScope,
-  filterSkills, skillPage, seedSkillItems, installCommand, skillModeInScope, skillZipUrl,
+  filterSkills, skillPage, seedSkillItems, installCommand, skillModeInScope, skillZipUrl, sanitizeSkillDiscovered,
 } from './skillLib'
 import { seedRankItems, RANK_CATALOG } from './githubRank'
 
@@ -52,5 +52,18 @@ describe('skillLib 622', () => {
     expect(skillZipUrl('obra/superpowers')).toBe('https://codeload.github.com/obra/superpowers/zip/HEAD')
     expect(skillZipUrl('obra/superpowers', 'HEAD')).toBe('https://codeload.github.com/obra/superpowers/zip/HEAD')
     expect(skillZipUrl('a/b', '../x')).toBe('https://codeload.github.com/a/b/zip/HEAD')
+  })
+  it('642 Skill 自动发现校验：坏功能/坏仓库名丢弃', () => {
+    const out = sanitizeSkillDiscovered([
+      { repo: 'new/cool-skill', func: '视频制作', desc: 'd', trigger: 't' },
+      { repo: 'a/b', func: '不存在', desc: 'd', trigger: 't' },
+      { repo: 'bad', func: '开发编程', desc: 'd', trigger: 't' },
+      { repo: 'c/d', func: '开发编程' },
+      null,
+    ])
+    expect(out).toHaveLength(2)
+    expect(out[1].desc).toBe('d')
+    expect(out[1].trigger).toContain('d')
+    expect(sanitizeSkillDiscovered(undefined)).toEqual([])
   })
 })

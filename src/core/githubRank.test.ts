@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { RANK_CATALOG, RANK_CATS, filterRank, rankPage, mergeGh, assetPlat, assetPlatLabel, assetPurpose, installSteps, isCacheToday, parseStarsFile, seedRankItems, STARS_URL, groupAssets, assetArch, isMiscAsset } from './githubRank'
+import { RANK_CATALOG, RANK_CATS, filterRank, rankPage, mergeGh, assetPlat, assetPlatLabel, assetPurpose, installSteps, isCacheToday, parseStarsFile, seedRankItems, STARS_URL, groupAssets, assetArch, isMiscAsset, sanitizeDiscovered, mergeSeeds } from './githubRank'
 
 describe('githubRank 621', () => {
   it('目录覆盖14类且每类有项目', () => {
@@ -70,6 +70,33 @@ describe('githubRank 621', () => {
     expect(assetArch('app-win-x64.exe')).toBe('x86_64')
     expect(assetArch('app.dmg')).toBeNull()
     expect(isMiscAsset('checksums.sha256')).toBe(true)
+  })
+  it('642 自动发现校验+合并去重：人工优先、坏条目丢弃、封顶', () => {
+    const disc = sanitizeDiscovered([
+      { repo: 'heygen-com/hyperframes', cat: '视频', plats: ['macos', 'bogus'], desc: 'AI 视频剪辑' },
+      { repo: 'bad repo', cat: '视频', plats: [], desc: 'x' },
+      { repo: 'a/b', cat: '不存在的类', plats: [], desc: 'x' },
+      { repo: 'ollama/ollama', cat: 'AI', plats: [], desc: '自动版不许覆盖人工' },
+      null, 'junk',
+    ])
+    expect(disc).toHaveLength(2)
+    expect(disc[0].plats).toEqual(['macos'])
+    const stars = (r: string) => ({ 'heygen-com/hyperframes': 103730, 'ollama/ollama': 190043 } as Record<string, number>)[r.toLowerCase()] ?? 0
+    const merged = mergeSeeds(RANK_CATALOG, disc, 300, stars)
+    expect(merged).toHaveLength(RANK_CATALOG.length + 1)
+    expect(merged.find(m => m.repo === 'ollama/ollama')!.desc).toContain('本地跑大模型')
+    expect(merged.some(m => m.repo === 'heygen-com/hyperframes')).toBe(true)
+    expect(mergeSeeds(RANK_CATALOG, disc, RANK_CATALOG.length, stars)).toHaveLength(RANK_CATALOG.length)
+    // stars.json 带 discovered 时解析保留
+    const f = parseStarsFile({ updatedAt: '', date: '2026-12-15', repos: { 'a/b': { stars: 1, forks: 0, language: '', license: '', homepage: '', updatedAt: '' } }, discovered: disc, skillDiscovered: [{ repo: 'x/y' }] })
+    expect(f.discovered).toHaveLength(2)
+    expect(f.skillDiscovered).toHaveLength(1)
+  })
+  it('642 平台未知（自动发现 plats 空）不冒充不支持', () => {
+    const unknown = { ...mergeGh(RANK_CATALOG[0]), plats: [] }
+    expect(installSteps(unknown, 'macos').supported).toBe(true)
+    expect(filterRank([unknown], 'macos', '全部', '')).toHaveLength(0)
+    expect(filterRank([unknown], 'all', '全部', '')).toHaveLength(1)
   })
   it('每日缓存判定', () => {
     const now = new Date('2026-12-13T10:00:00').getTime()

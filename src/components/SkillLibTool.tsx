@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Star, GitFork, RefreshCw, Copy, ExternalLink, ChevronLeft, ChevronRight, Loader2, Download } from 'lucide-react'
 import { SearchToggle } from './SearchToggle'
+import { FoldFilterRow } from './FoldFilter'
 import {
   AI_PRODUCTS, USAGES, SKILL_FUNCS, productsInScope, companiesInScope, filterSkills, skillPage,
   fetchSkillItems, loadSkillCache, isCacheToday, seedSkillItems, installCommand, installSkillDesktop,
@@ -27,7 +28,6 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
   const [detail, setDetail] = useState<SkillItem | null>(null)
-  const [companyOpen, setCompanyOpen] = useState(false)
   const [productOpen, setProductOpen] = useState(false)
 
   const refresh = async (force: boolean) => {
@@ -57,7 +57,6 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
 
   if (detail) return <SkillDetail item={detail} product={selectedProduct} scoped={scoped} notify={notify} onBack={() => setDetail(null)} />
 
-  const chip = (on: boolean) => `gr-tab ${on ? 'on' : ''}`
   return (
     <div className="gr-page">
       <div className="gr-head">
@@ -74,48 +73,39 @@ export function SkillLibTool({ notify, onBack }: { notify: (m: string, kind?: 'o
       </div>
       {note && <div className="gr-note">{note}</div>}
 
-      <div className="sk-row chip-grid sk-region-row">
-        {(['全部', '国内', '国外'] as const).map(r => (
-          <button key={r} className={chip(region === r)} onClick={() => pick(() => { setRegion(r); setCompany('全部'); setProductId('全部') })}>
-            {r === '全部' ? '全部地区' : r}
-          </button>
-        ))}
-      </div>
-
-      <div className="sk-row chip-grid">
-        <button className={chip(company === '全部')} onClick={() => pick(() => { setCompany('全部'); setProductId('全部') })}>全部公司</button>
-        {company !== '全部' && <button className={chip(true)} onClick={() => pick(() => { setCompany('全部'); setProductId('全部') })}>{company} ×</button>}
-        <button className="btn sm ghost" onClick={() => setCompanyOpen(v => !v)}>{companyOpen ? '收起' : '展开公司'}</button>
-      </div>
-      {companyOpen && (['国内', '国外'] as Region[]).filter(r => region === '全部' || region === r).map(r => (
-        <div key={r} className="sk-company-line chip-grid">
-          
-          {companies.filter(c => c.region === r).map(c => (
-            <button key={c.name} className={`sk-company ${company === c.name ? 'on' : ''}`}
-              onClick={() => pick(() => { setCompany(c.name); setProductId('全部'); setCompanyOpen(false) })}>
-              {c.name}
-            </button>
-          ))}
-        </div>
-      ))}
-
-      <div className="sk-row chip-grid sk-usage-row">
-        <button className={chip(usage === '全部')} onClick={() => pick(() => { setUsage('全部'); setProductId('全部') })}>全部用途</button>
-        {USAGES.map(u => (
-          <button key={u} className={chip(usage === u)} onClick={() => pick(() => { setUsage(u); setProductId('全部') })}>
-            {u}
-          </button>
-        ))}
-      </div>
-
-      <div className="sk-funcwrap">
-        <div className="gr-cats" role="tablist" aria-label="功能">
-          {(['全部', ...SKILL_FUNCS] as const).map(f => (
-            <button key={f} role="tab" aria-selected={func === f} className={`gr-cat ${func === f ? 'on' : ''}`}
-              onClick={() => pick(() => setFunc(f))}>{f}</button>
-          ))}
-        </div>
-      </div>
+      <FoldFilterRow groups={[
+        {
+          id: 'region', ariaLabel: '地区', value: region,
+          options: [
+            { value: '全部', label: '全部地区' }, { value: '国内', label: '国内' }, { value: '国外', label: '国外' },
+          ],
+          onPick: v => pick(() => { setRegion(v as Region | '全部'); setCompany('全部'); setProductId('全部') }),
+        },
+        {
+          id: 'company', ariaLabel: '公司', value: company,
+          options: [
+            { value: '全部', label: '全部公司' },
+            ...companies.map(c => ({ value: c.name, label: c.name })),
+          ],
+          onPick: v => pick(() => { setCompany(v); setProductId('全部') }),
+        },
+        {
+          id: 'usage', ariaLabel: '用途', value: usage,
+          options: [
+            { value: '全部', label: '全部用途' },
+            ...USAGES.map(u => ({ value: u, label: u })),
+          ],
+          onPick: v => pick(() => { setUsage(v as Usage | '全部'); setProductId('全部') }),
+        },
+        {
+          id: 'func', ariaLabel: '功能', value: func,
+          options: [
+            { value: '全部', label: '全部功能' },
+            ...SKILL_FUNCS.map(f => ({ value: f, label: f })),
+          ],
+          onPick: v => pick(() => setFunc(v as SkillFunc | '全部')),
+        },
+      ]} />
 
       <div className="sk-row"><b>AI 产品</b>
         <button className="btn sm ghost" onClick={() => setProductOpen(v => !v)}>{productOpen ? '收起' : '展开全部'}</button>

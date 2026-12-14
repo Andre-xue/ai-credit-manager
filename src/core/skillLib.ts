@@ -1,7 +1,7 @@
 // Skill 库（v0.1.622，预览 ai-skill-ku-yu-lan 定版）：
 // 四级划分 国内/国外 → 公司 → 用途六类 → 功能两行 → 产品；64 个真实 Skill 按 Star 排。
 // 原生 Skill 产品可一键装（桌面端真写入目录，装前审权限确认）；网页版明示仅提示词。
-import { fetchRepoMeta, isCacheToday } from './githubRank'
+import { fetchStarsFile, isCacheToday, mergeSeeds } from './githubRank'
 
 export type Region = '国内' | '国外'
 export const USAGES = ['通用对话助手', '个人AI助理', '编程Agent', 'AI编辑器', '生图视频', '办公助理'] as const
@@ -162,7 +162,7 @@ export function skillPage<T>(items: T[], page: number): { pageItems: T[]; pages:
 }
 
 // v2：623 换 stars.json 数据源，旧缓存（fork 全 0）作废重拉
-const CACHE_KEY = 'acm.skillLib.v2'
+const CACHE_KEY = 'acm.skillLib.v3' // v3：642 自动发现 Skill 入榜，旧缓存作废重拉
 export interface SkillCache { at: number; dataAt: number; items: SkillItem[] }
 export function loadSkillCache(): SkillCache | null {
   try { const raw = localStorage.getItem(CACHE_KEY); return raw ? JSON.parse(raw) as SkillCache : null } catch { return null }
@@ -174,11 +174,32 @@ function toItem(seed: SkillSeed, m?: { stars: number; forks: number; language: s
 }
 export function seedSkillItems(): SkillItem[] { return SKILL_CATALOG.map(s => toItem(s)) }
 
+export const SKILL_TOTAL_CAP = 150
+/** 校验自动发现 Skill 条目：功能类/仓库名不合规直接丢 */
+export function sanitizeSkillDiscovered(raw: unknown): SkillSeed[] {
+  if (!Array.isArray(raw)) return []
+  const out: SkillSeed[] = []
+  for (const d of raw as Partial<SkillSeed>[]) {
+    if (!d || typeof d.repo !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(d.repo)) continue
+    if (!SKILL_FUNCS.includes(d.func as SkillFunc)) continue
+    out.push({
+      repo: d.repo, func: d.func as SkillFunc,
+      desc: typeof d.desc === 'string' && d.desc ? d.desc : d.repo.split('/')[1],
+      trigger: typeof d.trigger === 'string' && d.trigger ? d.trigger : `用 ${d.repo.split('/')[1]} 技能`,
+    })
+  }
+  return out
+}
+
 export interface SkillFetchResult { items: SkillItem[]; dataAt: number; date: string }
-/** 拉 raw stars.json 取星数（623 起不直连 GitHub API）；失败由调用方用缓存/种子兜底 */
+/** 拉 raw stars.json 取星数+642 自动发现 Skill（人工优先）；失败由调用方用缓存/种子兜底 */
 export async function fetchSkillItems(force = false): Promise<SkillFetchResult> {
-  const { found, dataAt, date } = await fetchRepoMeta(SKILL_CATALOG.map(s => s.repo), force)
-  const items = SKILL_CATALOG.map(s => toItem(s, found.get(s.repo.toLowerCase())))
+  const file = await fetchStarsFile(force)
+  const dataAt = Date.parse(file.updatedAt) || Date.now()
+  const date = file.date
+  const seeds = mergeSeeds(SKILL_CATALOG, sanitizeSkillDiscovered(file.skillDiscovered), SKILL_TOTAL_CAP,
+    repo => file.repos[repo.toLowerCase()]?.stars ?? 0)
+  const items = seeds.map(s => toItem(s, file.repos[s.repo.toLowerCase()]))
   try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), dataAt, items })) } catch { /* 缓存失败不挡展示 */ }
   return { items, dataAt, date }
 }
