@@ -36,7 +36,8 @@ class LoginCapturePlugin : Plugin() {
             putStringArrayListExtra("cookieNames", ArrayList(jsonArrayToList(call, "cookieNames")))
             putStringArrayListExtra("requiredAny", ArrayList(jsonArrayToList(call, "requiredAny")))
         }
-        activity.startActivity(intent)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
     }
 
     private fun jsonArrayToList(call: PluginCall, key: String): List<String> {
