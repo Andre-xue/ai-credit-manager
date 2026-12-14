@@ -1,7 +1,6 @@
 package com.aicube.logincapture
 
 import android.app.Activity
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -30,6 +29,8 @@ class LoginCaptureActivity : Activity() {
         val cookieNames = intent.getStringArrayListExtra("cookieNames") ?: arrayListOf()
         val requiredAny = intent.getStringArrayListExtra("requiredAny") ?: arrayListOf()
         val mode = intent.getStringExtra("mode") ?: "value"
+        val callbackHost = intent.getStringExtra("callbackHost") ?: ""
+        val callbackPath = intent.getStringExtra("callbackPath") ?: ""
         title = intent.getStringExtra("title") ?: "登录"
 
         // 每次登录前清掉旧 cookie，避免抓到已失效凭据
@@ -56,6 +57,10 @@ class LoginCaptureActivity : Activity() {
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val u = request?.url ?: return true
+                // OAuth 回调拦截：code 一次性，导航前截住不让服务端消费
+                if (mode == "callback" && u.host == callbackHost && (u.path ?: "").contains(callbackPath)) {
+                    finishWith(u.toString()); return true
+                }
                 return !hostAllowed(u, allowed)
             }
         }
@@ -67,6 +72,10 @@ class LoginCaptureActivity : Activity() {
             override fun run() {
                 if (done) return
                 ticks++
+                if (mode == "callback") {
+                    if (ticks >= 300) { finishError("登录超时（5 分钟），请重试"); return }
+                    handler.postDelayed(this, 1000); return
+                }
                 val raw = CookieManager.getInstance().getCookie(cookieUrl) ?: ""
                 if (raw.isNotBlank() && credentialReady(raw, mode, cookieNames, requiredAny)) {
                     finishWith(raw); return
@@ -94,14 +103,15 @@ class LoginCaptureActivity : Activity() {
 
     private fun finishWith(cookie: String) {
         if (done) return; done = true
-        setResult(RESULT_OK, Intent().putExtra("cookie", cookie))
+        LoginCapturePlugin.pending?.invoke(cookie, null)
         finish()
     }
     private fun finishError(msg: String) {
         if (done) return; done = true
-        setResult(RESULT_CANCELED, Intent().putExtra("error", msg))
+        LoginCapturePlugin.pending?.invoke(null, msg)
         finish()
     }
+    override fun onBackPressed() { finishError("登录窗口已关闭，未抓到凭据，可重试") }
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         webView?.destroy(); webView = null

@@ -4,6 +4,8 @@ import { ToolShell } from './WorkshopView'
 import { WbPoolPanel } from './WbPoolTool'
 import { LegacyMigrationBanner } from './LegacyMigrationBanner'
 import { listPoolMeta, getPoolState } from '../core/wbPool'
+import { MarvisPoolPanel } from './MarvisPoolPanel'
+import { listMarvisAccounts } from '../core/marvis'
 
 /**
  * AI 账户池（v0.1.615 卡片式）：国内/国外分组、横向排列卡片，卡带
@@ -16,7 +18,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
   onBack: () => void
   onOpenAgents: () => void
 }) {
-  const [view, setView] = useState<'home' | 'wbpool' | 'antigravity' | 'codex'>('home')
+  const [view, setView] = useState<'home' | 'wbpool' | 'marvis' | 'antigravity' | 'codex'>('home')
   const metas = listPoolMeta()
   const state = getPoolState()
   const now = Date.now()
@@ -32,6 +34,14 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
       <ToolShell wide title="WorkBuddy 账号池" desc="" onBack={() => setView('home')}>
         <LegacyMigrationBanner sessionPwd={sessionPwd} onUnlock={onUnlock} />
         <WbPoolPanel sessionPwd={sessionPwd} onUnlock={onUnlock} notify={notify} />
+      </ToolShell>
+    )
+  }
+
+  if (view === 'marvis') {
+    return (
+      <ToolShell wide title="Marvis 账号池" desc="" onBack={() => setView('home')}>
+        <MarvisPoolPanel notify={notify} />
       </ToolShell>
     )
   }
@@ -95,7 +105,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
           [['账号', String(metas.length)], ['可用', String(usable)], ['积分', creditsKnown ? Math.round(credits).toLocaleString() : '—']],
           metas.length ? '已接入' : '未添加', metas.length > 0, () => setView('wbpool')),
         card('AutoClaw', [['账号', '—'], ['积分', '—']], '待接入', false, pending('AutoClaw')),
-        card('Marvis', [['账号', '—'], ['积分', '—']], '待接入', false, pending('Marvis')),
+        (() => { const mv = listMarvisAccounts(); const avail = mv.reduce((a, m) => a + (m.wallet?.avail ?? 0), 0); const known = mv.some(m => m.wallet); return card('Marvis', [['账号', String(mv.length)], ['可用额度', known ? (avail >= 10000 ? `${(avail / 10000).toFixed(1)}万` : String(Math.round(avail))) : '—']], mv.length ? '已接入' : '未添加', mv.length > 0, () => setView('marvis')) })(),
         card('豆包', [['账号', '—'], ['积分', '—']], '待接入', false, pending('豆包')),
         card('Kimi Code', [['账号', '自身登录'], ['额度', 'Plus 起']], '待接入', false, pending('Kimi Code')),
         card('Qwen Code', [['账号', '自身登录'], ['额度', '订阅为准']], '待接入', false, pending('Qwen Code')),

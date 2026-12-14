@@ -1,0 +1,488 @@
+import { encryptLocalSecret, decryptStoredSecret } from './deviceKey'
+import { httpCall, parseJson } from './checkin'
+import { isNativeApp } from './openExternal'
+const isTauri = (): boolean => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+import { recordPoolUsage } from './poolCore'
+
+/**
+ * Marvis 账户池渠道（v0.1.638）：依据 xdpool 审计的协议事实独立实现。
+ * 非公开接口冒充官方客户端，可能封号/改版失效；凭据只存本机设备加密，
+ * 不导入桌面登录态。单主机双鉴权：/v3/* 业务 md5 签名，/v1/chat 不签名
+ * 且不能带签名头混用。
+ */
+
+export const MARVIS_BASE = 'https://yybadaccess.3g.qq.com'
+const MARVIS_ACCESS_KEY = 'c2ViNGU1M2MtYjU4ZS00YjE5LWE5M2MtYjM0YjU0YjU0YjU0'
+const MARVIS_ELECTRON_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Marvis/1.0.0 Chrome/126.0.0.0 Electron/31.0.0 Safari/537.36'
+export const MARVIS_QQ_CLIENT_ID = '102081668'
+export const MARVIS_WX_APPID = 'wxd3f2a1b8c4e5f607'
+
+export interface MarvisSecret {
+  openid: string
+  accessToken: string
+  refreshToken: string
+  nickname: string
+  loginType: '1' | '2'
+  guid: string
+  expiresAt: number
+}
+
+export interface MarvisWallet {
+  total: number
+  used: number
+  avail: number
+  frozen: number
+  resetAt: number
+  resetEstimated: boolean
+  fetchedAt: number
+}
+
+export interface MarvisAccountMeta {
+  id: string
+  label: string
+  loginType: '1' | '2'
+  wallet?: MarvisWallet
+  walletError?: string
+  cooldownUntil?: number
+  lastError?: string
+  needsRelogin?: boolean
+}
+
+interface MarvisEntry extends MarvisAccountMeta { cipher: string }
+
+const KEY = 'acm.marvispool.v1'
+const GUID_KEY = 'acm.marvis.guid'
+
+function readFile(): MarvisEntry[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? '[]') as MarvisEntry[]
+    return Array.isArray(v) ? v : []
+  } catch { return [] }
+}
+function writeFile(list: MarvisEntry[]): void {
+  try { localStorage.setItem(KEY, JSON.stringify(list)) } catch { /* 忽略 */ }
+}
+
+export function listMarvisAccounts(): MarvisAccountMeta[] {
+  return readFile().map(({ cipher: _c, ...meta }) => meta)
+}
+export function hasMarvisAccounts(): boolean { return readFile().length > 0 }
+
+export function marvisGuid(): string {
+  let g = ''
+  try { g = localStorage.getItem(GUID_KEY) ?? '' } catch { /* 忽略 */ }
+  if (!/^[0-9a-f]{32}$/.test(g)) {
+    const bytes = new Uint8Array(16)
+    crypto.getRandomValues(bytes)
+    g = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+    try { localStorage.setItem(GUID_KEY, g) } catch { /* 忽略 */ }
+  }
+  return g
+}
+
+export async function upsertMarvisAccount(secret: MarvisSecret): Promise<{ meta: MarvisAccountMeta; updated: boolean }> {
+  const list = readFile()
+  const label = secret.nickname || (secret.loginType === '1' ? 'QQ 账号' : '微信账号')
+  const existing = list.find(a => a.id === `mv-${secret.openid}`)
+  const cipher = await encryptLocalSecret(JSON.stringify(secret))
+  if (existing) {
+    existing.cipher = cipher
+    existing.label = label
+    existing.needsRelogin = false
+    existing.lastError = undefined
+    existing.cooldownUntil = undefined
+    writeFile(list)
+    const { cipher: _c, ...meta } = existing
+    return { meta, updated: true }
+  }
+  const entry: MarvisEntry = { id: `mv-${secret.openid}`, label, loginType: secret.loginType, cipher }
+  list.push(entry)
+  writeFile(list)
+  const { cipher: _c, ...meta } = entry
+  return { meta, updated: false }
+}
+
+export function removeMarvisAccount(id: string): void {
+  writeFile(readFile().filter(a => a.id !== id))
+}
+
+async function loadSecret(id: string): Promise<MarvisSecret | null> {
+  const entry = readFile().find(a => a.id === id)
+  if (!entry) return null
+  try {
+    const plain = await decryptStoredSecret(entry.cipher)
+    const v = JSON.parse(plain) as MarvisSecret
+    return v && v.openid && v.accessToken ? v : null
+  } catch { return null }
+}
+
+function patchMeta(id: string, patch: Partial<MarvisAccountMeta>): void {
+  const list = readFile()
+  const e = list.find(a => a.id === id)
+  if (!e) return
+  Object.assign(e, patch)
+  writeFile(list)
+}
+
+// ---------------- md5（WebCrypto 无 md5，业务签名需要） ----------------
+
+const MD5_S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21]
+const MD5_K = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296))
+
+export function md5Hex(input: string): string {
+  const bytes = new TextEncoder().encode(input)
+  const bitLen = bytes.length * 8
+  const padded = new Uint8Array(((bytes.length + 9 + 63) >> 6) << 6)
+  padded.set(bytes)
+  padded[bytes.length] = 0x80
+  const view = new DataView(padded.buffer)
+  view.setUint32(padded.length - 8, bitLen >>> 0, true)
+  view.setUint32(padded.length - 4, Math.floor(bitLen / 4294967296), true)
+  let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476
+  const rotl = (x: number, c: number) => ((x << c) | (x >>> (32 - c))) >>> 0
+  for (let off = 0; off < padded.length; off += 64) {
+    const m = Array.from({ length: 16 }, (_, i) => view.getUint32(off + i * 4, true))
+    let a = a0, b = b0, c = c0, d = d0
+    for (let i = 0; i < 64; i++) {
+      let f: number, g: number
+      if (i < 16) { f = (b & c) | (~b & d); g = i }
+      else if (i < 32) { f = (d & b) | (~d & c); g = (5 * i + 1) % 16 }
+      else if (i < 48) { f = b ^ c ^ d; g = (3 * i + 5) % 16 }
+      else { f = c ^ (b | ~d); g = (7 * i) % 16 }
+      const tmp = d
+      d = c
+      c = b
+      b = (b + rotl((a + f + MD5_K[i] + m[g]) >>> 0, MD5_S[i])) >>> 0
+      a = tmp
+    }
+    a0 = (a0 + a) >>> 0; b0 = (b0 + b) >>> 0; c0 = (c0 + c) >>> 0; d0 = (d0 + d) >>> 0
+  }
+  return [a0, b0, c0, d0].map(x => [0, 8, 16, 24].map(s => ((x >>> s) & 0xff).toString(16).padStart(2, '0')).join('')).join('')
+}
+
+// ---------------- 协议头 ----------------
+
+function nonce(): string {
+  const bytes = new Uint8Array(16)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+}
+
+export function marvisBusinessHeaders(secret: MarvisSecret, query: string): Record<string, string> {
+  const ts = String(Math.floor(Date.now() / 1000))
+  const nc = nonce()
+  return {
+    'Content-Type': 'application/json',
+    'User-Agent': MARVIS_ELECTRON_UA,
+    'Ual-Access-Businessid': 'marvis_client',
+    'Ual-Access-Timestamp': ts,
+    'Ual-Access-Nonce': nc,
+    'Ual-Access-Signature': md5Hex(query + ts + MARVIS_ACCESS_KEY + nc),
+    'Ual-Access-Guid': secret.guid,
+    'Ual-Access-Access-Token': secret.accessToken,
+    'Ual-Access-Login-Type': secret.loginType,
+    'Ual-Access-Openid': secret.openid,
+  }
+}
+
+function randomUskey(): string {
+  const bytes = new Uint8Array(376)
+  crypto.getRandomValues(bytes)
+  let s = ''
+  for (const b of bytes) s += String.fromCharCode(b)
+  return btoa(s)
+}
+
+export function marvisChatHeaders(secret: MarvisSecret): Record<string, string> {
+  const ext = JSON.stringify({
+    osVersion: '14.0', guid: secret.guid, uskey: randomUskey(), nonce: crypto.randomUUID(),
+    reqScene: 1, taskType: 'user', clientVersion: '1.0.0', isIoa: false,
+  })
+  return {
+    'Content-Type': 'application/json',
+    'User-Agent': 'AsyncOpenAI/Python 2.32.0',
+    'X-Stainless-Lang': 'python',
+    'X-Stainless-Package-Version': '2.32.0',
+    'X-Stainless-OS': 'MacOS',
+    'X-Stainless-Arch': 'arm64',
+    'X-Stainless-Runtime': 'CPython',
+    'X-Stainless-Runtime-Version': '3.12.0',
+    Authorization: `Bearer ${secret.accessToken}`,
+    'Ual-Access-Openid': secret.openid,
+    'Ual-Access-Access-Token': secret.accessToken,
+    'Ual-Access-Login-Type': secret.loginType,
+    'Ual-Access-Guid': secret.guid,
+    'Marvis-AgentTag': 'auto_discovery',
+    'Marvis-Conversation-ID': crypto.randomUUID(),
+    'Marvis-Response-ID': crypto.randomUUID(),
+    'Marvis-Scene': 'preload_summary',
+    'Marvis-Protocol-Version': '1000',
+    'X-Device-GUID': secret.guid,
+    'Ual-Access-MarvisExt': ext,
+  }
+}
+
+// ---------------- 登录 ----------------
+
+export function marvisAuthorizeUrl(kind: 'qq' | 'wx', guid: string): string {
+  const redirect = encodeURIComponent(`${MARVIS_BASE}/marvis_client_login/marvis_oauth?login_type=${kind === 'qq' ? 'QC' : 'WX'}`)
+  if (kind === 'qq') {
+    const state = (Math.random() * 100000).toFixed(5)
+    return `https://graph.qq.com/oauth2.0/authorize?response_type=code&client_id=${MARVIS_QQ_CLIENT_ID}&redirect_uri=${redirect}&state=${state}&which=Login&display=pc`
+  }
+  return `https://open.weixin.qq.com/connect/qrconnect?appid=${MARVIS_WX_APPID}&redirect_uri=${redirect}&response_type=code&scope=snsapi_login&state=${guid}`
+}
+
+export function parseMarvisCallback(url: string): { code: string; state: string } | null {
+  try {
+    const u = new URL(url)
+    if (!u.pathname.includes('marvis_oauth')) return null
+    const code = u.searchParams.get('code') ?? ''
+    const state = u.searchParams.get('state') ?? ''
+    return code ? { code, state } : null
+  } catch { return null }
+}
+
+interface HttpFull { status: number; text: string; headers: Record<string, string> }
+
+async function httpFull(method: string, url: string, headers: Record<string, string>, body?: string): Promise<HttpFull> {
+  const w = window as unknown as { __TAURI_INTERNALS__?: { invoke?: (c: string, a?: Record<string, unknown>) => Promise<string> } }
+  if (w.__TAURI_INTERNALS__?.invoke) {
+    const raw = await w.__TAURI_INTERNALS__.invoke('plugin_http', { url, method, headersJson: JSON.stringify(headers), body: body ?? null })
+    const parsed = JSON.parse(raw) as { status: number; body: string; headers?: Record<string, string> }
+    return { status: parsed.status, text: parsed.body, headers: parsed.headers ?? {} }
+  }
+  if (isNativeApp()) {
+    const { CapacitorHttp } = await import('@capacitor/core')
+    const res = await CapacitorHttp.request({ url, method, headers, data: body, responseType: 'text' })
+    const hdrs: Record<string, string> = {}
+    for (const [k, v] of Object.entries(res.headers ?? {})) hdrs[k.toLowerCase()] = String(v)
+    return { status: res.status, text: typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? ''), headers: hdrs }
+  }
+  const res = await fetch(url, { method, headers, body, redirect: 'manual' })
+  const hdrs: Record<string, string> = {}
+  res.headers.forEach((v, k) => { hdrs[k.toLowerCase()] = v })
+  return { status: res.status, text: await res.text(), headers: hdrs }
+}
+
+export function parseSetCookies(header: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  // 多个 Set-Cookie 被合并时以 ", name=" 分隔；值里可能含逗号的 expires 先剔除
+  const cleaned = header.replace(/expires=[^;,]+/gi, '')
+  for (const part of cleaned.split(/,\s*(?=[A-Za-z0-9_-]+=)/)) {
+    const first = part.split(';')[0]
+    const eq = first.indexOf('=')
+    if (eq > 0) out[first.slice(0, eq).trim().toLowerCase()] = decodeURIComponent(first.slice(eq + 1).trim())
+  }
+  return out
+}
+
+export async function exchangeMarvisCode(kind: 'qq' | 'wx', code: string, state: string, guid: string): Promise<MarvisSecret> {
+  const url = `${MARVIS_BASE}/marvis_client_login/marvis_oauth?login_type=${kind === 'qq' ? 'QC' : 'WX'}&code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`
+  const res = await httpFull('GET', url, { 'User-Agent': MARVIS_ELECTRON_UA, 'Ual-Access-Guid': guid })
+  const cookies = parseSetCookies(res.headers['set-cookie'] ?? '')
+  const openid = cookies.openid ?? ''
+  const accessToken = cookies.accesstoken ?? cookies.access_token ?? ''
+  const refreshToken = cookies.refreshtoken ?? cookies.refresh_token ?? ''
+  if (!openid || !accessToken || !refreshToken) {
+    throw new Error(`换取登录凭据失败（HTTP ${res.status}），请重新登录；原文：${res.text.slice(0, 200)}`)
+  }
+  const expireRaw = Number(cookies.access_token_expire_time ?? 0)
+  const expiresAt = expireRaw > 1e12 ? expireRaw : expireRaw > 0 ? expireRaw * 1000 : Date.now() + 2 * 3600 * 1000
+  return {
+    openid, accessToken, refreshToken,
+    nickname: cookies.nickname ?? '',
+    loginType: kind === 'qq' ? '1' : '2',
+    guid, expiresAt,
+  }
+}
+
+/** 桌面：Rust 内嵌窗口拦截回调；安卓：WebView 插件拦截回调。返回 code/state。 */
+export async function captureMarvisCallback(kind: 'qq' | 'wx'): Promise<{ code: string; state: string; guid: string }> {
+  const guid = marvisGuid()
+  const url = marvisAuthorizeUrl(kind, guid)
+  if (isTauri()) {
+    const { listen } = await import('@tauri-apps/api/event')
+    const { invoke } = await import('@tauri-apps/api/core')
+    return await new Promise((resolve, reject) => {
+      let unlisten: (() => void) | undefined
+      const timer = setTimeout(() => { unlisten?.(); reject(new Error('登录超时（5 分钟），可重试')) }, 5 * 60 * 1000)
+      void listen<{ outcome: string; url?: string; error?: string }>('oauth-callback-captured', e => {
+        clearTimeout(timer); unlisten?.()
+        if (e.payload.outcome === 'ok' && e.payload.url) {
+          const parsed = parseMarvisCallback(e.payload.url)
+          if (parsed) resolve({ ...parsed, guid })
+          else reject(new Error('回调里没有登录 code，可重试'))
+        } else reject(new Error(e.payload.error ?? '登录窗口已关闭，可重试'))
+      }).then(fn => { unlisten = fn })
+      void invoke('open_oauth_capture', { url, callbackHost: 'yybadaccess.3g.qq.com', callbackPath: 'marvis_oauth', title: kind === 'qq' ? 'QQ 登录 Marvis' : '微信登录 Marvis' })
+        .catch(err => { clearTimeout(timer); unlisten?.(); reject(err instanceof Error ? err : new Error(String(err))) })
+    })
+  }
+  if (isNativeApp()) {
+    const { registerPlugin } = await import('@capacitor/core')
+    const plugin = registerPlugin<{ capture: (o: Record<string, unknown>) => Promise<{ cookie: string }> }>('AcmLoginCapture')
+    const res = await plugin.capture({
+      url, cookieUrl: url, title: kind === 'qq' ? 'QQ 登录 Marvis' : '微信登录 Marvis',
+      mode: 'callback', callbackHost: 'yybadaccess.3g.qq.com', callbackPath: 'marvis_oauth',
+      allowedHosts: ['graph.qq.com', 'open.weixin.qq.com', 'yybadaccess.3g.qq.com', 'qq.com', 'weixin.qq.com'],
+      cookieNames: [], requiredAny: [],
+    })
+    const parsed = parseMarvisCallback(res.cookie)
+    if (!parsed) throw new Error('回调里没有登录 code，可重试')
+    return { ...parsed, guid }
+  }
+  throw new Error('网页版不支持 Marvis 登录，请在桌面或手机 App 里登录')
+}
+
+export async function loginMarvis(kind: 'qq' | 'wx'): Promise<{ meta: MarvisAccountMeta; updated: boolean }> {
+  const { code, state, guid } = await captureMarvisCallback(kind)
+  const secret = await exchangeMarvisCode(kind, code, state, guid)
+  const saved = await upsertMarvisAccount(secret)
+  // 登录后立刻拉钱包验证凭据真有效；失败如实标注，不删账号
+  try { await refreshMarvisWallet(saved.meta.id) } catch { /* 钱包错误已写入 meta */ }
+  return saved
+}
+
+// ---------------- 钱包 / 续期 ----------------
+
+export function parseMarvisWallet(body: Record<string, unknown> | null, now = Date.now()): MarvisWallet | null {
+  if (!body) return null
+  const data = (body.data && typeof body.data === 'object' ? body.data : body) as Record<string, unknown>
+  const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' ? Number(v) || 0 : 0)
+  if (data.total_tokens === undefined && data.avail_tokens === undefined) return null
+  const resetRaw = num(data.reset_time ?? data.next_reset_time ?? data.reset_at ?? data.refresh_time ?? data.expire_time)
+  let resetAt = resetRaw > 1e12 ? resetRaw : resetRaw > 0 ? resetRaw * 1000 : 0
+  let resetEstimated = false
+  if (!resetAt) {
+    const bj = new Date(now + 8 * 3600 * 1000)
+    bj.setUTCHours(16, 0, 0, 0)
+    if (bj.getTime() <= now) bj.setUTCDate(bj.getUTCDate() + 1)
+    resetAt = bj.getTime()
+    resetEstimated = true
+  }
+  return {
+    total: num(data.total_tokens), used: num(data.used_tokens),
+    avail: num(data.avail_tokens), frozen: num(data.frozen_tokens),
+    resetAt, resetEstimated, fetchedAt: now,
+  }
+}
+
+async function refreshSecret(id: string, secret: MarvisSecret): Promise<MarvisSecret> {
+  const body = JSON.stringify({ userInfo: { openId: secret.openid, refreshToken: secret.refreshToken, accessToken: secret.accessToken, loginType: 'Marvis' } })
+  const res = await httpCall('POST', `${MARVIS_BASE}/marvis_client_login/marvis_refresh_token`, marvisBusinessHeaders(secret, ''), body)
+  const json = parseJson(res.text)
+  const data = (json?.data && typeof json.data === 'object' ? json.data : json) as Record<string, unknown> | null
+  const code = Number(json?.code ?? json?.ret ?? 0)
+  if (code === -107 || code === -101) {
+    patchMeta(id, { needsRelogin: true, lastError: '登录态已失效，请重新登录' })
+    throw new Error('Marvis 登录态已失效，请重新登录')
+  }
+  const access = typeof data?.access_token === 'string' ? data.access_token : typeof data?.accessToken === 'string' ? data.accessToken : ''
+  if (!access) throw new Error(`Marvis 续期失败（HTTP ${res.status}）：${res.text.slice(0, 200)}`)
+  const refresh = typeof data?.refresh_token === 'string' && data.refresh_token ? data.refresh_token : secret.refreshToken
+  const expiresIn = Number(data?.expires_in ?? 7200)
+  const next: MarvisSecret = { ...secret, accessToken: access, refreshToken: refresh, expiresAt: Date.now() + expiresIn * 1000 }
+  await upsertMarvisAccount(next)
+  return next
+}
+
+async function ensureFresh(id: string): Promise<MarvisSecret> {
+  const secret = await loadSecret(id)
+  if (!secret) throw new Error('Marvis 凭据读不出，请重新登录')
+  if (secret.expiresAt - Date.now() < 5 * 60 * 1000) return refreshSecret(id, secret)
+  return secret
+}
+
+export async function refreshMarvisWallet(id: string): Promise<MarvisWallet> {
+  try {
+    const secret = await ensureFresh(id)
+    const res = await httpCall('POST', `${MARVIS_BASE}/v3/marvis_get_wallet`, marvisBusinessHeaders(secret, ''), '{}')
+    const wallet = parseMarvisWallet(parseJson(res.text))
+    if (!wallet) throw new Error(`钱包查询失败（HTTP ${res.status}）：${res.text.slice(0, 200)}`)
+    patchMeta(id, { wallet, walletError: undefined, needsRelogin: false })
+    return wallet
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    patchMeta(id, { walletError: msg })
+    throw e
+  }
+}
+
+export async function refreshAllMarvisWallets(): Promise<void> {
+  for (const a of listMarvisAccounts()) {
+    try { await refreshMarvisWallet(a.id) } catch { /* 已标注 */ }
+  }
+}
+
+// ---------------- 模型与聊天 ----------------
+
+export interface MarvisModel { id: string; name: string; context: string }
+export const MARVIS_MODELS: MarvisModel[] = [
+  { id: 'main-auto', name: 'Marvis 自动', context: '1M' },
+  { id: 'deepseek-v4-pro-external', name: 'DeepSeek V4 Pro', context: '1M' },
+  { id: 'hy3-preview-agent', name: '混元 Hy3', context: '256K' },
+  { id: 'hy3-preview-agent-real', name: '混元 Hy3 真实', context: '256K' },
+  { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', context: '200K' },
+  { id: 'claude-opus-4-6', name: 'Claude Opus 4.6', context: '200K' },
+  { id: 'gpt-5.4', name: 'GPT-5.4', context: '256K' },
+  { id: 'hunyuan-turbos-vision', name: '混元视觉', context: '32K' },
+]
+
+export interface MarvisChatResult { text: string; accountLabel: string; usage?: { prompt: number; completion: number } }
+
+export function parseMarvisSse(text: string): { content: string; prompt: number; completion: number; errorCode: string } {
+  let content = '', prompt = 0, completion = 0, errorCode = ''
+  for (const line of text.split('\n')) {
+    const t = line.trim()
+    if (!t.startsWith('data:')) continue
+    const payload = t.slice(5).trim()
+    if (!payload || payload === '[DONE]') continue
+    try {
+      const j = JSON.parse(payload) as Record<string, unknown>
+      const choices = j.choices as { delta?: { content?: string } }[] | undefined
+      content += choices?.[0]?.delta?.content ?? ''
+      const usage = j.usage as { prompt_tokens?: number; completion_tokens?: number } | undefined
+      if (usage) { prompt = usage.prompt_tokens ?? prompt; completion = usage.completion_tokens ?? completion }
+      const err = j.error as { code?: string | number } | undefined
+      if (err?.code !== undefined) errorCode = String(err.code)
+      if (j.code !== undefined && Number(j.code) !== 0) errorCode = String(j.code)
+    } catch { /* 跳过坏行 */ }
+  }
+  return { content, prompt, completion, errorCode }
+}
+
+export async function marvisChat(
+  messages: { role: string; content: string }[],
+  opts: { model: string; onDelta?: (d: string) => void },
+): Promise<MarvisChatResult> {
+  const accounts = listMarvisAccounts().filter(a => !a.needsRelogin)
+  if (!accounts.length) throw new Error('Marvis 账号池是空的，先到 AI 账户池添加 Marvis 账号')
+  const now = Date.now()
+  const ordered = [...accounts].sort((a, b) => (a.cooldownUntil ?? 0) - (b.cooldownUntil ?? 0))
+  let lastError = ''
+  for (const meta of ordered) {
+    if ((meta.cooldownUntil ?? 0) > now && ordered.some(a => (a.cooldownUntil ?? 0) <= now)) continue
+    try {
+      const secret = await ensureFresh(meta.id)
+      const body = JSON.stringify({ model: opts.model, messages, stream: true })
+      const res = await httpCall('POST', `${MARVIS_BASE}/v1/chat/completions`, marvisChatHeaders(secret), body)
+      const parsed = parseMarvisSse(res.text)
+      if (res.status === 200 && parsed.content) {
+        if (opts.onDelta) opts.onDelta(parsed.content)
+        patchMeta(meta.id, { lastError: undefined, cooldownUntil: undefined })
+        recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `Marvis·${meta.label}`, model: opts.model, ok: true, attempt: 1, chars: parsed.content.length })
+        return { text: parsed.content, accountLabel: meta.label, usage: { prompt: parsed.prompt, completion: parsed.completion } }
+      }
+      const code = parsed.errorCode
+      if (code === '4100403' || res.status === 401) patchMeta(meta.id, { needsRelogin: true, lastError: '登录态过期，请重新登录' })
+      else if (res.status === 403 || code === '4100404') patchMeta(meta.id, { cooldownUntil: Date.now() + 30 * 60 * 1000, lastError: code === '4100404' ? '风控校验，冷却 30 分钟' : '额度耗尽或风控，冷却 30 分钟' })
+      lastError = `Marvis ${meta.label} 失败（HTTP ${res.status}${code ? `，码 ${code}` : ''}）：${res.text.slice(0, 200)}`
+      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `Marvis·${meta.label}`, model: opts.model, ok: false, attempt: 1, chars: 0 })
+    } catch (e) {
+      lastError = e instanceof Error ? e.message : String(e)
+      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `Marvis·${meta.label}`, model: opts.model, ok: false, attempt: 1, chars: 0 })
+    }
+  }
+  throw new Error(lastError || 'Marvis 全部账号不可用')
+}

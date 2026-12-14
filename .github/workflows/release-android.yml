@@ -135,7 +135,7 @@ jobs:
           if [ -z "$GRADLEW" ]; then echo "gradlew not found"; exit 1; fi
           chmod +x "$GRADLEW"
           GRADLE_DIR=$(dirname "$GRADLEW")
-          cd "$GRADLE_DIR" && ./gradlew assembleRelease --no-daemon 2>&1 | tail -30
+          cd "$GRADLE_DIR" && ./gradlew assembleRelease --no-daemon 2>&1 | tail -80
 
       - name: Locate APK
         id: apk

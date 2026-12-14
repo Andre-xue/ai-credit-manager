@@ -1,0 +1,72 @@
+import { useState } from 'react'
+import { listMarvisAccounts, loginMarvis, refreshMarvisWallet, removeMarvisAccount, MARVIS_MODELS } from '../core/marvis'
+
+/** Marvis 账户池管理（v0.1.638）：QQ/微信登录入池、钱包真值、模型清单。 */
+export function MarvisPoolPanel({ notify }: { notify: (msg: string) => void }) {
+  const [nonce, setNonce] = useState(0)
+  const [busy, setBusy] = useState('')
+  const accounts = listMarvisAccounts()
+  void nonce
+
+  const doLogin = async (kind: 'qq' | 'wx') => {
+    setBusy(kind)
+    try {
+      const r = await loginMarvis(kind)
+      notify(r.updated ? `Marvis 账号「${r.meta.label}」凭据已更新` : `Marvis 账号「${r.meta.label}」已加入账户池`)
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy('')
+      setNonce(n => n + 1)
+    }
+  }
+
+  const refresh = async (id: string) => {
+    setBusy(id)
+    try { await refreshMarvisWallet(id) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+    setBusy('')
+    setNonce(n => n + 1)
+  }
+
+  const fmt = (n: number) => n >= 10000 ? `${(n / 10000).toFixed(1)}万` : String(Math.round(n))
+
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        <button className="btn primary" disabled={!!busy} onClick={() => void doLogin('qq')}>{busy === 'qq' ? '等待 QQ 登录…' : 'QQ 登录添加'}</button>
+        <button className="btn" disabled={!!busy} onClick={() => void doLogin('wx')}>{busy === 'wx' ? '等待微信扫码…' : '微信扫码添加'}</button>
+      </div>
+      <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 14 }}>
+        非公开接口冒充官方客户端，可能封号或改版失效；凭据只存本机加密，不导入桌面登录态。模型在 AI 助手免费分类选用，走池轮换与冷却。
+      </div>
+      {!accounts.length && <div style={{ fontSize: 13, color: 'var(--text-3)' }}>还没有 Marvis 账号，点上方登录添加。</div>}
+      <div style={{ display: 'grid', gap: 10 }}>
+        {accounts.map(a => (
+          <div key={a.id} style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontWeight: 700, flex: 1, minWidth: 0 }}>{a.label}</span>
+              <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{a.loginType === '1' ? 'QQ' : '微信'}</span>
+              {a.needsRelogin && <span style={{ fontSize: 11, color: '#dc2626', fontWeight: 700 }}>需重新登录</span>}
+              {a.cooldownUntil && a.cooldownUntil > Date.now() && <span style={{ fontSize: 11, color: '#d97706', fontWeight: 700 }}>冷却中</span>}
+              <button className="btn sm" disabled={busy === a.id} onClick={() => void refresh(a.id)}>刷新额度</button>
+              {a.needsRelogin && <button className="btn sm primary" disabled={!!busy} onClick={() => void doLogin(a.loginType === '1' ? 'qq' : 'wx')}>重新登录</button>}
+              <button className="btn sm" onClick={() => { if (confirm(`移除 Marvis 账号「${a.label}」？`)) { removeMarvisAccount(a.id); setNonce(n => n + 1) } }}>移除</button>
+            </div>
+            <div style={{ display: 'flex', gap: 18, marginTop: 10, flexWrap: 'wrap', fontSize: 13 }}>
+              {a.wallet ? (<>
+                <span>可用 <b>{fmt(a.wallet.avail)}</b></span>
+                <span>已用 {fmt(a.wallet.used)}</span>
+                <span>总量 {fmt(a.wallet.total)}</span>
+                <span style={{ color: 'var(--text-3)' }}>{a.wallet.resetEstimated ? '预计' : ''} {new Date(a.wallet.resetAt).toLocaleString()} 重置</span>
+              </>) : <span style={{ color: 'var(--text-3)' }}>额度未查询</span>}
+            </div>
+            {(a.walletError || a.lastError) && <div style={{ fontSize: 12, color: '#dc2626', marginTop: 6 }}>{a.walletError ?? a.lastError}</div>}
+          </div>
+        ))}
+      </div>
+      <div style={{ marginTop: 16, fontSize: 12, color: 'var(--text-3)' }}>
+        模型：{MARVIS_MODELS.map(m => m.name).join(' · ')}
+      </div>
+    </div>
+  )
+}

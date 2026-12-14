@@ -6,11 +6,12 @@ import { CHECKIN_PLATFORMS, getPlatformEnabled, setPlatformEnabled, type Checkin
 import { listPoolMeta, poolAccountStatuses, poolCredits } from '../core/wbPool'
 import { listMmMeta, mmAccountStatuses } from '../core/mmPool'
 import { listTokenMeta, loadTokenSecret } from '../core/tokenPool'
+import { listMarvisAccounts, refreshAllMarvisWallets } from '../core/marvis'
 import { getTokenStatus } from '../core/tokenCheckin'
 import { getAutoCheckinEnabled, setAutoCheckinEnabled, readLastCheckinRun, checkinRunIsToday } from '../core/checkinRun'
 import {
   POINTS_JOBS, POINTS_AUTO_EVENT, readPointsSettings, savePointsSettings, readPointsLedger,
-  runPointsJob, type PointsJob, type PointsAutoSettings,
+  runPointsJob, togglePointsJobSettings, type PointsJob, type PointsAutoSettings,
 } from '../core/pointsAuto'
 
 /**
@@ -52,7 +53,6 @@ interface PlatformCard {
 
 const STATUS_CARDS: PlatformCard[] = [
   { id: 'autoclaw', name: 'AutoClaw', region: '国内', kind: 'status', statusText: '周福利自动到账 · 渠道接入排 P2', accountCount: 0 },
-  { id: 'marvis', name: 'Marvis', region: '国内', kind: 'status', statusText: '每日额度自动刷新 · 渠道接入排 P2', accountCount: 0 },
   { id: 'codex', name: 'Codex', region: '国外', kind: 'status', statusText: '额度自动刷新 · 以 App 内显示为准', accountCount: 0 },
   { id: 'antigravity', name: 'Antigravity', region: '国外', kind: 'status', statusText: '额度自动刷新 · 以 App 内显示为准', accountCount: 0 },
 ]
@@ -93,7 +93,7 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
   const [, setNonce] = useState(0)
 
   useEffect(() => {
-    const refresh = () => { setSettings(readPointsSettings()); setLedger(readPointsLedger()); setNonce(n => n + 1) }
+    const refresh = () => { setLedger(readPointsLedger()); setNonce(n => n + 1) }
     window.addEventListener(POINTS_AUTO_EVENT, refresh)
     return () => window.removeEventListener(POINTS_AUTO_EVENT, refresh)
   }, [])
@@ -108,6 +108,7 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
       accountCount: accountCountOf(p.id),
     })),
     ...STATUS_CARDS,
+    (() => { const mv = listMarvisAccounts(); const avail = mv.reduce((a, m) => a + (m.wallet?.avail ?? 0), 0); return { id: 'marvis', name: 'Marvis', region: '国内' as const, kind: 'status' as const, statusText: mv.length ? `每日额度自动刷新 · 可用 ${avail >= 10000 ? `${(avail / 10000).toFixed(1)}万` : Math.round(avail)}` : '每日额度自动刷新 · 未添加账号（账户池添加）', accountCount: mv.length } })(),
   ]
 
   // 详情账号数据（只读状态，不领分）
@@ -130,6 +131,13 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
             const st = s.error ? s.error : s.status ? `${s.status.message} · 连签 ${s.status.streakDays} 天` : ''
             return { label: s.meta.label, detail: [bal, st].filter(Boolean).join(' · ') || '—' }
           }))
+        } else if (selected === 'marvis') {
+          await refreshAllMarvisWallets().catch(() => undefined)
+          if (dead) return
+          setAccounts(listMarvisAccounts().map(a => ({
+            label: a.label,
+            detail: a.needsRelogin ? '需重新登录' : a.wallet ? `可用 ${a.wallet.avail >= 10000 ? `${(a.wallet.avail / 10000).toFixed(1)}万` : Math.round(a.wallet.avail)} · 已用 ${Math.round(a.wallet.used)} · ${a.wallet.resetEstimated ? '预计' : ''}${new Date(a.wallet.resetAt).toLocaleString()} 重置` : (a.walletError ?? '额度未查询'),
+          })))
         } else if (selected === 'minimax') {
           const statuses = await mmAccountStatuses(sessionPwd || undefined).catch(() => [])
           if (dead) return
@@ -161,8 +169,11 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
   const updateSettings = (next: PointsAutoSettings) => { setSettings(next); savePointsSettings(next) }
 
   const toggleJob = (job: PointsJob, on: boolean) => {
-    if (job === 'tasks' && on && !settings.tasksRiskAck) { setConfirmTasks(true); return }
-    updateSettings({ ...settings, enabled: { ...settings.enabled, [job]: on } })
+    // 以最新落盘值为准读-改-写，防陈旧 state 覆盖刚切换的开关
+    const r = togglePointsJobSettings(readPointsSettings(), job, on)
+    if (r.needsConfirm) { setConfirmTasks(true); return }
+    setConfirmTasks(false)
+    updateSettings(r.settings)
   }
 
   const runJob = async (job: PointsJob) => {
@@ -246,9 +257,11 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
                 }} />
               </div>
               {POINTS_JOBS.map(j => (
-                <div key={j.id} style={rowStyle}>
-                  <span style={{ fontSize: 13 }}>{j.name}<div style={subText}>{j.desc}</div></span>
-                  <JellyToggle checked={settings.enabled[j.id]} onChange={v => toggleJob(j.id, v)} />
+                <div key={j.id} style={{ ...rowStyle, cursor: 'pointer', position: 'relative', zIndex: 1 }} onClick={() => toggleJob(j.id, !settings.enabled[j.id])}>
+                  <span style={{ fontSize: 13, flex: 1, minWidth: 0 }}>{j.name}<div style={subText}>{j.desc}</div></span>
+                  <span onClick={e => e.stopPropagation()} style={{ flexShrink: 0, position: 'relative', zIndex: 2 }}>
+                    <JellyToggle checked={settings.enabled[j.id]} onChange={v => toggleJob(j.id, v)} />
+                  </span>
                 </div>
               ))}
               {confirmTasks && (
@@ -257,7 +270,7 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
                   <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                     <button className="btn sm primary" onClick={() => {
                       setConfirmTasks(false)
-                      updateSettings({ ...settings, tasksRiskAck: true, enabled: { ...settings.enabled, tasks: true } })
+                      updateSettings({ ...readPointsSettings(), tasksRiskAck: true, enabled: { ...readPointsSettings().enabled, tasks: true } })
                     }}>确认开启</button>
                     <button className="btn sm ghost" onClick={() => setConfirmTasks(false)}>取消</button>
                   </div>

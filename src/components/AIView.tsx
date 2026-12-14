@@ -58,6 +58,7 @@ import {
   type ChainMode, type ChainCandidate, type ChainAvailability,
 } from '../core/freeChain'
 import { hasPoolAccounts, poolChat, poolModels, poolModelOptionLabels, setPoolModelPref, type WbModel } from '../core/wbPool'
+import { MARVIS_MODELS, hasMarvisAccounts, marvisChat } from '../core/marvis'
 import { defaultChatEngine } from '../core/workshopChat'
 import { collectMcpTools, loadToolCallingEnabled, runToolChatLoop } from '../core/toolChat'
 import { buildSearchContextCached, loadWebSearchEnabled, saveWebSearchEnabled } from '../core/webSearch'
@@ -816,7 +817,17 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
       region: 'domestic' as FreeRegion, freeKind: undefined as FreeKind | undefined,
     }))
   }, [wbPoolModels, wbPoolPhase])
-  const allOptions = useMemo(() => [...upstreamOptions, ...apisFreeOptions, ...wbPoolOptions, ...freeOwnOptions, ...ownOptions, ...localOptions], [upstreamOptions, apisFreeOptions, wbPoolOptions, freeOwnOptions, ownOptions, localOptions])
+  const marvisOptions = useMemo(() => {
+    if (!hasMarvisAccounts()) return []
+    return MARVIS_MODELS.map(m => ({
+      key: `marvis:${m.id}`, label: `Marvis · ${m.name}`,
+      account: null as Account | null, category: '免费模型' as ModelCategory, free: false,
+      localModel: undefined as string | undefined, upstream: undefined as UpstreamSource | undefined,
+      apisFree: undefined as boolean | undefined, wbpool: undefined as string | undefined,
+      region: 'domestic' as FreeRegion, freeKind: undefined as FreeKind | undefined,
+    }))
+  }, [modelOpen])
+  const allOptions = useMemo(() => [...upstreamOptions, ...apisFreeOptions, ...wbPoolOptions, ...marvisOptions, ...freeOwnOptions, ...ownOptions, ...localOptions], [upstreamOptions, apisFreeOptions, wbPoolOptions, freeOwnOptions, ownOptions, localOptions, marvisOptions])
   const visibleOptions = useMemo(() => allOptions.filter(o => o.category === category), [category, allOptions])
   const selectedOption = allOptions.find(o => o.key === model) ?? null
   // 三段选择器（v0.1.496）：当前分类的选项按平台分组（第二段的数据来源，纯视图分组）
@@ -868,7 +879,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         autoProbe: (fn === 'chat' || fn === 'vision') && o.wbpool !== '',
         // v0.1.608：池模型同池护栏——每轮主动探测只测一个（poolKey），
         // 可用状态按池探测结果展示，不逐个烧池积分
-        ...(o.wbpool ? { poolKey: 'wbpool' } : {}),
+        ...(o.wbpool ? { poolKey: 'wbpool' } : o.key.startsWith('marvis:') ? { poolKey: 'marvis' } : {}),
       })
     }
     for (const o of ownOptions) {
@@ -982,6 +993,14 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         return null
       }
       // 第二层：最小真请求
+      if (opt.key.startsWith('marvis:')) {
+        const t0 = Date.now()
+        try {
+          await marvisChat([{ role: 'user', content: 'Reply with OK' }], { model: opt.key.slice('marvis:'.length) })
+          recordProbeOutcome(t.id, { ok: true, ms: Date.now() - t0, source: 'active' })
+        } catch (e) { const c = classifyProbeError(e); recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: c.kind, failReason: c.reason, rawError: c.rawError, retryAfterSec: c.retryAfterSec }) }
+        return null
+      }
       if (opt.wbpool !== undefined) {
         if (!opt.wbpool) { recordProbeOutcome(t.id, { ok: false, source: 'active', failKind: 'other', failReason: '账号池暂无可用模型' }); return null }
         const t0 = Date.now()
@@ -1737,6 +1756,16 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     // 手动锁定或指定 optKey（对比/换 Key 重试）时只跑所选路线，失败原样抛出。
     // v0.1.608：WorkBuddy 账号池所选模型——走既有 poolChat（凭据轮换）；
     // 自动模式失败切免费链（排除池自身候选），手动锁定只报真实原因
+    if (opt?.key.startsWith('marvis:')) {
+      const msgs = [{ role: 'system', content: effectiveSystemPrompt }, ...voiceHistory.map(m => ({ role: m.role, content: m.content })), { role: 'user', content }]
+      let acc = ''
+      const r = await marvisChat(msgs, {
+        model: opt.key.slice('marvis:'.length),
+        onDelta: d => { acc += d; if (onDelta) onDelta(d); else setStreamingText(acc) },
+      })
+      recordProbeOutcome(opt.key, { ok: true, source: 'passive' })
+      return r.text
+    }
     if (opt?.wbpool !== undefined) {
       if (!opt.wbpool) throw new Error('账号池暂无可用模型：先到「每日签到 → 账号池管理」添加 WorkBuddy 账号')
       const msgs = [{ role: 'system', content: effectiveSystemPrompt }, ...voiceHistory.map(m => ({ role: m.role, content: m.content })), { role: 'user', content }]

@@ -58,6 +58,12 @@ export function readPointsSettings(): PointsAutoSettings {
   return d
 }
 
+/** 开关切换纯逻辑：任务奖励未确认风险时不直接开，返回 needsConfirm */
+export function togglePointsJobSettings(s: PointsAutoSettings, job: PointsJob, on: boolean): { settings: PointsAutoSettings; needsConfirm: boolean } {
+  if (job === 'tasks' && on && !s.tasksRiskAck) return { settings: s, needsConfirm: true }
+  return { settings: { ...s, enabled: { ...s.enabled, [job]: on } }, needsConfirm: false }
+}
+
 export function savePointsSettings(s: PointsAutoSettings): void {
   writePref(SETTINGS_KEY, JSON.stringify(s))
   try { window.dispatchEvent(new CustomEvent(POINTS_AUTO_EVENT)) } catch { /* 忽略 */ }
