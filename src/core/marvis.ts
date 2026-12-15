@@ -163,16 +163,23 @@ export function md5Hex(input: string): string {
 
 // ---------------- 协议头 ----------------
 
-export function marvisBusinessHeaders(secret: MarvisSecret, query: string): Record<string, string> {
+/** /v3 业务签名：md5(请求体原文 + 时间戳 + accessKey + nonce)。签的是 body，不是空串——
+ *  648 钱包/续期都传了空串，服务端验签不过回 403（xdpool marvisWallet/businessHeaders 口径）。 */
+export function marvisSignature(body: string, timestamp: string, nonce: string): string {
+  return md5Hex(body + timestamp + MARVIS_ACCESS_KEY + nonce)
+}
+
+export function marvisBusinessHeaders(secret: MarvisSecret, body: string): Record<string, string> {
   const ts = String(Date.now())
   const nc = String(1000 + Math.floor(Math.random() * 9000))
   return {
-    'Content-Type': 'application/json',
+    Accept: '*/*',
+    'Content-Type': 'application/json; charset=utf-8',
     'User-Agent': MARVIS_ELECTRON_UA,
     'Ual-Access-Businessid': 'marvis_client',
     'Ual-Access-Timestamp': ts,
     'Ual-Access-Nonce': nc,
-    'Ual-Access-Signature': md5Hex(query + ts + MARVIS_ACCESS_KEY + nc),
+    'Ual-Access-Signature': marvisSignature(body, ts, nc),
     'Ual-Access-Guid': secret.guid,
     'Ual-Access-Access-Token': secret.accessToken,
     'Ual-Access-Login-Type': secret.loginType,
@@ -367,18 +374,22 @@ export function parseMarvisWallet(body: Record<string, unknown> | null, now = Da
 
 async function refreshSecret(id: string, secret: MarvisSecret): Promise<MarvisSecret> {
   const body = JSON.stringify({ userInfo: { openId: secret.openid, refreshToken: secret.refreshToken, accessToken: secret.accessToken, loginType: 'Marvis' } })
-  const res = await httpCall('POST', `${MARVIS_BASE}/marvis_client_login/marvis_refresh_token`, marvisBusinessHeaders(secret, ''), body)
+  const res = await httpCall('POST', `${MARVIS_BASE}/marvis_client_login/marvis_refresh_token`, marvisBusinessHeaders(secret, body), body)
   const json = parseJson(res.text)
-  const data = (json?.data && typeof json.data === 'object' ? json.data : json) as Record<string, unknown> | null
+  // 续期响应 token 在 user_info 里（xdpool marvis-refresh 口径），data/顶层作兜底
+  const data = (json?.user_info && typeof json.user_info === 'object' ? json.user_info
+    : json?.data && typeof json.data === 'object' ? json.data : json) as Record<string, unknown> | null
   const code = Number(json?.code ?? json?.ret ?? 0)
   if (code === -107 || code === -101) {
     patchMeta(id, { needsRelogin: true, lastError: '登录态已失效，请重新登录' })
     throw new Error('Marvis 登录态已失效，请重新登录')
   }
-  const access = typeof data?.access_token === 'string' ? data.access_token : typeof data?.accessToken === 'string' ? data.accessToken : ''
-  if (!access) throw new Error(`Marvis 续期失败（HTTP ${res.status}）：${res.text.slice(0, 200)}`)
+  if (code !== 0) throw new Error(`Marvis 续期失败（HTTP ${res.status}，码 ${code}）：${res.text.trim().slice(0, 200) || '响应体为空'}`)
+  // access_token 可能与旧值相同或回空（只重置有效期），保留旧值不判失败
+  const access = typeof data?.access_token === 'string' && data.access_token ? data.access_token
+    : typeof data?.accessToken === 'string' && data.accessToken ? data.accessToken : secret.accessToken
   const refresh = typeof data?.refresh_token === 'string' && data.refresh_token ? data.refresh_token : secret.refreshToken
-  const expiresIn = Number(data?.expires_in ?? 7200)
+  const expiresIn = Number(data?.expires_in ?? 7200) || 7200
   const next: MarvisSecret = { ...secret, accessToken: access, refreshToken: refresh, expiresAt: Date.now() + expiresIn * 1000 }
   await upsertMarvisAccount(next)
   return next
@@ -394,9 +405,16 @@ async function ensureFresh(id: string): Promise<MarvisSecret> {
 export async function refreshMarvisWallet(id: string): Promise<MarvisWallet> {
   try {
     const secret = await ensureFresh(id)
-    const res = await httpCall('POST', `${MARVIS_BASE}/v3/marvis_get_wallet`, marvisBusinessHeaders(secret, ''), '{}')
-    const wallet = parseMarvisWallet(parseJson(res.text))
-    if (!wallet) throw new Error(`钱包查询失败（HTTP ${res.status}）：${res.text.slice(0, 200)}`)
+    const body = '{}'
+    const res = await httpFull('POST', `${MARVIS_BASE}/v3/marvis_get_wallet`, marvisBusinessHeaders(secret, body), body)
+    const json = parseJson(res.text)
+    const wallet = parseMarvisWallet(json)
+    if (!wallet) {
+      const code = json?.code ?? json?.ret
+      const detail = res.text.trim().slice(0, 200)
+        || `响应体为空（content-type=${res.headers['content-type'] ?? '无'}）`
+      throw new Error(`钱包查询失败（HTTP ${res.status}${code !== undefined ? `，码 ${String(code)}` : ''}）：${detail}`)
+    }
     patchMeta(id, { wallet, walletError: undefined, needsRelogin: false })
     return wallet
   } catch (e) {

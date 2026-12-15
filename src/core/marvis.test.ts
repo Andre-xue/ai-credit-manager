@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { md5Hex, parseMarvisCallback, parseMarvisSse, parseMarvisWallet, parseSetCookies, marvisAuthorizeUrl, MARVIS_MODELS } from './marvis'
+import { md5Hex, parseMarvisCallback, parseMarvisSse, parseMarvisWallet, parseSetCookies, marvisAuthorizeUrl, marvisBusinessHeaders, marvisSignature, MARVIS_MODELS, type MarvisSecret } from './marvis'
 
 describe('marvis md5', () => {
   it('known vectors', () => {
@@ -32,6 +32,22 @@ describe('marvis login helpers', () => {
     expect(c.accesstoken).toBe('tok')
     expect(c.refreshtoken).toBe('ref')
     expect(c.nickname).toBe('小明')
+  })
+})
+
+describe('marvis business signature', () => {
+  it('signs the request body, not an empty string (648 wallet 403)', () => {
+    const secret: MarvisSecret = {
+      openid: 'oid', accessToken: 'tok', refreshToken: 'ref', nickname: '',
+      loginType: '2', guid: 'a'.repeat(32), expiresAt: 0,
+    }
+    const h = marvisBusinessHeaders(secret, '{}')
+    expect(h['Ual-Access-Signature']).toBe(marvisSignature('{}', h['Ual-Access-Timestamp'], h['Ual-Access-Nonce']))
+    expect(h['Ual-Access-Signature']).not.toBe(marvisSignature('', h['Ual-Access-Timestamp'], h['Ual-Access-Nonce']))
+    expect(h.Accept).toBe('*/*')
+    expect(h['Content-Type']).toBe('application/json; charset=utf-8')
+    expect(h['Ual-Access-Openid']).toBe('oid')
+    expect(h['Ual-Access-Login-Type']).toBe('2')
   })
 })
 
