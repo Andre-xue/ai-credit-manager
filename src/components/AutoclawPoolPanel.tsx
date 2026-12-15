@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import {
   listAutoclawAccounts, autoclawSendCode, autoclawLoginWithCode, autoclawAddByPaste,
-  refreshAutoclawWallet, removeAutoclawAccount, AUTOCLAW_MODELS, siteOf,
+  refreshAutoclawWallet, removeAutoclawAccount, siteOf,
 } from '../core/autoclaw'
 
 /** AutoClaw 账户池管理（v0.1.639）：国内短信登录、双站粘贴兜底、钱包五桶。 */
@@ -26,9 +26,6 @@ export function AutoclawPoolPanel({ notify }: { notify: (msg: string) => void })
 
   return (
     <div>
-      <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 12 }}>
-        非公开接口冒充官方客户端，可能封号或改版失效；凭据只存本机加密。国内站短信登录，国际站粘贴 token。模型在 AI 助手免费分类选用。
-      </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
         <input className="input" placeholder="国内手机号" value={phone} onChange={e => setPhone(e.target.value)} style={{ width: 160 }} />
         <button className="btn" disabled={!!busy} onClick={() => void run('send', async () => { await autoclawSendCode(phone); setCodeSent(true); return '验证码已发送' })}>
@@ -67,15 +64,11 @@ export function AutoclawPoolPanel({ notify }: { notify: (msg: string) => void })
             <div style={{ display: 'flex', gap: 16, marginTop: 10, flexWrap: 'wrap', fontSize: 13 }}>
               {a.wallet ? (<>
                 <span>总积分 <b>{Math.round(a.wallet.total).toLocaleString()}</b></span>
-                {a.wallet.buckets.map(b => <span key={b.type} style={{ color: 'var(--text-3)' }}>{b.label} {Math.round(b.balance).toLocaleString()}</span>)}
-              </>) : <span style={{ color: 'var(--text-3)' }}>额度未查询</span>}
+                              </>) : <span style={{ color: 'var(--text-3)' }}>额度未查询</span>}
             </div>
             {(a.walletError || a.lastError) && <div style={{ fontSize: 12, color: '#dc2626', marginTop: 6 }}>{a.walletError ?? a.lastError}</div>}
           </div>
         ))}
-      </div>
-      <div style={{ marginTop: 16, fontSize: 12, color: 'var(--text-3)' }}>
-        模型：{AUTOCLAW_MODELS.map(m => `${m.name}${m.free ? '（免费）' : ''}`).join(' · ')}
       </div>
     </div>
   )

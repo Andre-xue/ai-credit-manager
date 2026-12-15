@@ -168,9 +168,6 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
     <>
       <LegacyMigrationBanner sessionPwd={sessionPwd} onUnlock={onUnlock} />
 
-      <p style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.7, margin: '0 0 10px' }}>
-        多个 WorkBuddy 账号授权入池，对外当一个模型来源：对话自动轮换、限流自动冷却切换。工坊工具里选「WorkBuddy 账号池」路线即可用，每日签到也会带上池里的账号。
-      </p>
       <p style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.7, margin: '0 0 12px' }}>
         分配策略五选一 · 按模型冷却（解析上游 reset）· 积分保留下限 · 凭据临期错峰续期 · 401 自动续期重试。
       </p>
@@ -273,12 +270,7 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
                   <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 3, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                     {ci?.error && <span>积分查询失败：{ci.error}</span>}
                     {ci?.summary && <span>积分 <b style={{ color: 'var(--text)' }}>{Math.round(ci.summary.totalRemain).toLocaleString()}</b>
-                      {ci.summary.packages.map((pk, i) => (
-                        <span key={i}> · {pk.name} {Math.round(pk.remain).toLocaleString()}/{Math.round(pk.total).toLocaleString()}
-                          {pk.expiresAt ? `（${new Date(pk.expiresAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })} 到期）` : pk.refreshAt ? `（${new Date(pk.refreshAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })} 刷新）` : ''}
-                        </span>
-                      ))}
-                    </span>}
+                                          </span>}
                     <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
                       保留下限
                       <input className="input" type="number" min={0} style={{ width: 72, padding: '2px 6px' }}
@@ -317,11 +309,6 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
         </div>
       )}
 
-      <p style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.7, marginTop: 14 }}>
-        说明：池凭据只存本机、不云同步——WorkBuddy 的 refresh token 每次续期都会轮换，多台设备同时用同一个号会互相作废，所以池子按单设备设计。
-        对话走 WorkBuddy 客户端同款接口（非公开接口，可能随平台更新失效）；自动切换只在限流/积分不足/登录过期时发生，失败原因会如实记在对应账号卡上。
-        做法参考开源项目 dsh-xdpool（MIT）的公开协议行为，代码为独立实现。
-      </p>
     </>
   )
 }

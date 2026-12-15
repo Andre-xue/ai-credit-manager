@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   listDoubaoAccounts, loginDoubao, refreshDoubaoQuota, refreshAllDoubaoQuotas,
-  removeDoubaoAccount, doubaoLoginSupported, DOUBAO_MODELS,
+  removeDoubaoAccount, doubaoLoginSupported,
 } from '../core/doubaoPool'
 
 /** 豆包账户池管理（v0.1.640）：与签到中心共用账号，登录获取 + 额度窗口。 */
@@ -28,9 +28,6 @@ export function DoubaoPoolPanel({ notify }: { notify: (msg: string) => void }) {
 
   return (
     <div>
-      <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 12 }}>
-        非公开接口冒充桌面客户端，可能触发风控或改版失效；与签到中心豆包账号共用同一份凭据，登录一次两处可用。模型在 AI 助手免费分类选用。
-      </div>
       {doubaoLoginSupported()
         ? <button className="btn primary" disabled={!!busy} onClick={() => void doLogin()} style={{ marginBottom: 14 }}>{busy === 'login' ? '等待豆包登录…' : '登录获取添加'}</button>
         : <div style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 14 }}>网页版不支持登录获取，请在桌面或手机 App 登录，或到积分自动化粘贴添加。</div>}
@@ -55,9 +52,6 @@ export function DoubaoPoolPanel({ notify }: { notify: (msg: string) => void }) {
             {a.error && <div style={{ fontSize: 12, color: '#dc2626', marginTop: 6 }}>{a.error}</div>}
           </div>
         ))}
-      </div>
-      <div style={{ marginTop: 16, fontSize: 12, color: 'var(--text-3)' }}>
-        模型：{DOUBAO_MODELS.map(m => `${m.name}（${m.rate}）`).join(' · ')}
       </div>
     </div>
   )

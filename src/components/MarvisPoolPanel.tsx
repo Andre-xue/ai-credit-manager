@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { listMarvisAccounts, loginMarvis, refreshMarvisWallet, removeMarvisAccount, MARVIS_MODELS } from '../core/marvis'
+import { listMarvisAccounts, loginMarvis, refreshMarvisWallet, removeMarvisAccount } from '../core/marvis'
 
 /** Marvis 账户池管理（v0.1.638）：QQ/微信登录入池、钱包真值、模型清单。 */
 export function MarvisPoolPanel({ notify }: { notify: (msg: string) => void }) {
@@ -36,9 +36,6 @@ export function MarvisPoolPanel({ notify }: { notify: (msg: string) => void }) {
         <button className="btn primary" disabled={!!busy} onClick={() => void doLogin('qq')}>{busy === 'qq' ? '等待 QQ 登录…' : 'QQ 登录添加'}</button>
         <button className="btn" disabled={!!busy} onClick={() => void doLogin('wx')}>{busy === 'wx' ? '等待微信扫码…' : '微信扫码添加'}</button>
       </div>
-      <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 14 }}>
-        非公开接口冒充官方客户端，可能封号或改版失效；凭据只存本机加密，不导入桌面登录态。模型在 AI 助手免费分类选用，走池轮换与冷却。
-      </div>
       {!accounts.length && <div style={{ fontSize: 13, color: 'var(--text-3)' }}>还没有 Marvis 账号，点上方登录添加。</div>}
       <div style={{ display: 'grid', gap: 10 }}>
         {accounts.map(a => (
@@ -63,9 +60,6 @@ export function MarvisPoolPanel({ notify }: { notify: (msg: string) => void }) {
             {(a.walletError || a.lastError) && <div style={{ fontSize: 12, color: '#dc2626', marginTop: 6 }}>{a.walletError ?? a.lastError}</div>}
           </div>
         ))}
-      </div>
-      <div style={{ marginTop: 16, fontSize: 12, color: 'var(--text-3)' }}>
-        模型：{MARVIS_MODELS.map(m => m.name).join(' · ')}
       </div>
     </div>
   )
