@@ -14,7 +14,10 @@ import { DoubaoPoolPanel } from './DoubaoPoolPanel'
 import { listDoubaoAccounts } from '../core/doubaoPool'
 import { CheckinTool } from './CheckinTool'
 import { listTokenMeta } from '../core/tokenPool'
-import { platformMeta, type CheckinPlatformId } from '../core/checkinPlatforms'
+import { platformMeta, getPlatformEnabled, setPlatformEnabled, type CheckinPlatformId } from '../core/checkinPlatforms'
+import { SummaryRow, GearSettings, SettingRow, AutomationCapsules, EarningsFold } from './PlatformDetail'
+import { POINTS_JOBS, readPointsSettings, savePointsSettings, togglePointsJobSettings, readPointsLedger } from '../core/pointsAuto'
+import { getAutoCheckinEnabled, setAutoCheckinEnabled, readLastCheckinRun, checkinRunIsToday } from '../core/checkinRun'
 
 /**
  * 账号/签到（v0.1.615 卡片式）：国内/国外分组、横向排列卡片，卡带
@@ -46,17 +49,45 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
       </label>
     </div>
   )
-  const inheritBar = (platform: string) => {
-    const override = loadStrategyOverride(platform)
-    return (
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', border: '1px solid var(--border)', borderRadius: 14, padding: '10px 14px', marginBottom: 16, fontSize: 13 }}>
-        <span>分配策略：<b>{strategyLabel(platform)}</b>{override ? '' : '（继承全局）'}</span>
-        <select className="input" value={override ?? ''} onChange={e => { const v = e.target.value as PoolStrategy | ''; saveStrategyOverride(platform, v || null); setNonce(n => n + 1); notify(v ? `本平台策略覆盖：${POOL_STRATEGIES.find(x => x.id === v)?.label}` : '已恢复继承全局策略') }}>
-          <option value="">继承全局</option>
-          {POOL_STRATEGIES.map(x => <option key={x.id} value={x.id}>覆盖：{x.label}</option>)}
+  const [, setTick] = useState(0)
+  const bump = () => { setNonce(n => n + 1); setTick(t => t + 1) }
+  const gearFor = (platform: string, title: string) => (
+    <GearSettings title={title}>
+      <SettingRow label="分配策略">
+        <select className="input" value={loadStrategyOverride(platform) ?? ''} onChange={e => { const v = e.target.value as PoolStrategy | ''; saveStrategyOverride(platform, v || null); bump(); notify(v ? `本平台策略覆盖：${POOL_STRATEGIES.find(x => x.id === v)?.label}` : '已恢复继承全局策略') }}>
+          <option value="">继承全局（{POOL_STRATEGIES.find(x => x.id === loadPoolStrategy())?.label}）</option>
+          {POOL_STRATEGIES.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
         </select>
-      </div>
-    )
+      </SettingRow>
+      <SettingRow label="打开 App 后自动签到">
+        <input type="checkbox" checked={getAutoCheckinEnabled()} onChange={e => { setAutoCheckinEnabled(e.target.checked); bump() }} />
+      </SettingRow>
+    </GearSettings>
+  )
+  const autoCapsules = (platform: string) => {
+    if (platform === 'workbuddy') {
+      const settings = readPointsSettings()
+      return <AutomationCapsules items={[
+        { name: '每日签到', on: getPlatformEnabled('workbuddy') && getAutoCheckinEnabled(), onToggle: v => { setPlatformEnabled('workbuddy', v); setAutoCheckinEnabled(v); bump() } },
+        ...POINTS_JOBS.map(j => ({ name: j.name, on: settings.enabled[j.id], onToggle: (v: boolean) => { const r = togglePointsJobSettings(readPointsSettings(), j.id, v); if (r.needsConfirm) { notify('任务奖励风险最高，请到积分自动化页确认开启'); return } savePointsSettings(r.settings); bump() } })),
+      ]} />
+    }
+    if (['doubao','teleagent','lingxi','dumate','xiaohuanxiong','qoder-cn','qoder-intl','minimax'].includes(platform)) {
+      const pid = platform as CheckinPlatformId
+      return <AutomationCapsules items={[{ name: '每日签到', on: getPlatformEnabled(pid) && getAutoCheckinEnabled(), onToggle: v => { setPlatformEnabled(pid, v); setAutoCheckinEnabled(v); bump() } }]} />
+    }
+    return null
+  }
+  const earnings = (platform: string, unit: string) => {
+    if (platform === 'workbuddy') {
+      const ledger = readPointsLedger()
+      const today = ledger.entries.filter(e => e.platform === 'workbuddy')
+      return <EarningsFold totalText={`+${ledger.todayPoints} ${unit}`} entries={today.slice().reverse().map(e => ({ name: e.account, what: e.action, amount: e.ok ? (e.points ? `+${e.points} ${unit}` : e.message) : `失败：${e.message}`, positive: !!e.points }))} />
+    }
+    const last = readLastCheckinRun()
+    const items = checkinRunIsToday(last) ? (last?.items.filter(i => i.label.startsWith('豆包')) ?? []) : []
+    const total = items.reduce((a, i) => a + (Number(i.message.match(/\+([\d.]+)/)?.[1]) || 0), 0)
+    return <EarningsFold totalText={`+${Math.round(total)} ${unit}`} entries={items.map(i => ({ name: i.label, what: '每日签到', amount: i.message, positive: i.outcome === 'claimed' }))} />
   }
   const metas = listPoolMeta()
   const state = getPoolState()
@@ -65,18 +96,20 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
 
   if (view === 'wbpool') {
     return (
-      <ToolShell wide title="WorkBuddy 账号池" desc="" onBack={() => setView('home')}>
-        {inheritBar('workbuddy')}
+      <ToolShell wide title="WorkBuddy" desc="" onBack={() => setView('home')}>
+        <SummaryRow title="WorkBuddy" chips={[`${metas.length} 个账号`, `合计 ${creditsKnown ? Math.round(credits).toLocaleString() : '—'} 积分`, `策略 ${strategyLabel('workbuddy')}`]} onBack={() => setView('home')} gear={gearFor('workbuddy', 'WorkBuddy')} />
         <LegacyMigrationBanner sessionPwd={sessionPwd} onUnlock={onUnlock} />
         <WbPoolPanel sessionPwd={sessionPwd} onUnlock={onUnlock} notify={notify} />
+        {autoCapsules('workbuddy')}
+        {earnings('workbuddy', '积分')}
       </ToolShell>
     )
   }
 
   if (view === 'marvis') {
     return (
-      <ToolShell wide title="Marvis 账号池" desc="" onBack={() => setView('home')}>
-        {inheritBar('marvis')}
+      <ToolShell wide title="Marvis" desc="" onBack={() => setView('home')}>
+        <SummaryRow title="Marvis" chips={[`策略 ${strategyLabel('marvis')}`]} onBack={() => setView('home')} gear={gearFor('marvis', 'Marvis')} />
         <MarvisPoolPanel notify={notify} />
       </ToolShell>
     )
@@ -84,8 +117,8 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
 
   if (view === 'autoclaw') {
     return (
-      <ToolShell wide title="AutoClaw 账号池" desc="" onBack={() => setView('home')}>
-        {inheritBar('autoclaw')}
+      <ToolShell wide title="AutoClaw" desc="" onBack={() => setView('home')}>
+        <SummaryRow title="AutoClaw" chips={[`策略 ${strategyLabel('autoclaw')}`]} onBack={() => setView('home')} gear={gearFor('autoclaw', 'AutoClaw')} />
         <AutoclawPoolPanel notify={notify} />
       </ToolShell>
     )
@@ -93,9 +126,11 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
 
   if (view === 'doubao') {
     return (
-      <ToolShell wide title="豆包账号池" desc="" onBack={() => setView('home')}>
-        {inheritBar('doubao')}
+      <ToolShell wide title="豆包" desc="" onBack={() => setView('home')}>
+        <SummaryRow title="豆包" chips={[`策略 ${strategyLabel('doubao')}`]} onBack={() => setView('home')} gear={gearFor('doubao', '豆包')} />
         <DoubaoPoolPanel notify={notify} />
+        {autoCapsules('doubao')}
+        {earnings('doubao', '额度')}
       </ToolShell>
     )
   }
@@ -104,6 +139,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
     const pid = view.slice(8) as CheckinPlatformId
     return (
       <ToolShell wide title={platformMeta(pid).name} desc="" onBack={() => setView('home')}>
+        <SummaryRow title={platformMeta(pid).name} chips={[`${listTokenMeta(pid).length} 个账号`]} onBack={() => setView('home')} gear={gearFor(pid, platformMeta(pid).name)} />
         <CheckinTool sessionPwd={sessionPwd} onUnlock={onUnlock} notify={notify} onOpenPool={() => setView('wbpool')} onlyPlatform={pid} />
       </ToolShell>
     )

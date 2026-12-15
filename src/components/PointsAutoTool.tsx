@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Loader2, Play, Plus } from 'lucide-react'
+import { Loader2, Play } from 'lucide-react'
 import { ToolShell } from './WorkshopView'
 import { CheckinTool } from './CheckinTool'
 import { CHECKIN_PLATFORMS, getPlatformEnabled, setPlatformEnabled, type CheckinPlatformId } from '../core/checkinPlatforms'
@@ -9,7 +9,8 @@ import { listTokenMeta, loadTokenSecret } from '../core/tokenPool'
 import { listMarvisAccounts, refreshAllMarvisWallets } from '../core/marvis'
 import { listAutoclawAccounts, refreshAllAutoclawWallets, maskPhoneLabel } from '../core/autoclaw'
 import { getTokenStatus } from '../core/tokenCheckin'
-import { accountDisplayName } from '../core/poolCore'
+import { accountDisplayName, POOL_STRATEGIES, loadStrategyOverride, saveStrategyOverride, type PoolStrategy } from '../core/poolCore'
+import { SummaryRow, GearSettings, SettingRow, AutomationCapsules, EarningsFold } from './PlatformDetail'
 import { getAutoCheckinEnabled, setAutoCheckinEnabled, readLastCheckinRun, checkinRunIsToday, runAllCheckins } from '../core/checkinRun'
 import {
   POINTS_JOBS, POINTS_AUTO_EVENT, readPointsSettings, savePointsSettings, readPointsLedger,
@@ -67,13 +68,6 @@ function accountCountOf(id: CheckinPlatformId): number {
 const cardStyle: React.CSSProperties = {
   border: '1px solid var(--border)', borderRadius: 14, padding: 14,
   background: 'var(--surface, transparent)', cursor: 'pointer', textAlign: 'left', width: '100%',
-}
-const blockStyle: React.CSSProperties = {
-  border: '1px solid var(--border)', borderRadius: 14, padding: 14, minWidth: 0,
-}
-const blockTitle: React.CSSProperties = { fontSize: 13, fontWeight: 600, marginBottom: 10 }
-const rowStyle: React.CSSProperties = {
-  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '7px 0',
 }
 const subText: React.CSSProperties = { fontSize: 12, color: 'var(--text-3)' }
 
@@ -260,135 +254,91 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
     ? (lastRun?.items.filter(i => checkinMeta && i.label.startsWith(checkinMeta.name)) ?? [])
     : []
 
+  const unit = checkinMeta?.unit ?? '积分'
+  const todayTotal = isWb ? ledger.todayPoints
+    : checkinToday.reduce((a, i) => a + (Number(i.message.match(/\+([\d.]+)/)?.[1]) || 0), 0)
+  const autoItems = isWb
+    ? [
+        { name: '每日签到', on: getPlatformEnabled('workbuddy') && getAutoCheckinEnabled(), onToggle: (v: boolean) => { setPlatformEnabled('workbuddy', v); setAutoCheckinEnabled(v); setNonce(n => n + 1) } },
+        ...POINTS_JOBS.map(j => ({ name: j.name, on: settings.enabled[j.id], onToggle: (v: boolean) => toggleJob(j.id, v) })),
+      ]
+    : checkinMeta
+      ? [{ name: '每日签到', on: getPlatformEnabled(checkinMeta.id) && getAutoCheckinEnabled(), onToggle: (v: boolean) => { setPlatformEnabled(checkinMeta.id, v); setAutoCheckinEnabled(v); setNonce(n => n + 1) } }]
+      : []
+  const gear = (
+    <GearSettings title={card?.name ?? selected}>
+      {['workbuddy', 'marvis', 'autoclaw', 'doubao'].includes(selected) && (
+        <SettingRow label="分配策略">
+          <select className="input" value={loadStrategyOverride(selected) ?? ''} onChange={e => { const v = e.target.value as PoolStrategy | ''; saveStrategyOverride(selected, v || null); setNonce(n => n + 1) }}>
+            <option value="">继承全局</option>
+            {POOL_STRATEGIES.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
+          </select>
+        </SettingRow>
+      )}
+      <SettingRow label="打开 App 后自动签到">
+        <JellyToggle checked={getAutoCheckinEnabled()} onChange={v => { setAutoCheckinEnabled(v); setNonce(n => n + 1) }} />
+      </SettingRow>
+      {isWb && POINTS_JOBS.map(j => (
+        <SettingRow key={j.id} label={`${j.name}时点`}>
+          <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+            <select value={settings.hours[j.id][0]} onChange={e => {
+              const h = Number(e.target.value)
+              const hours = j.id === 'travel' ? [h, settings.hours.travel[1] ?? 21] : [h]
+              updateSettings({ ...settings, hours: { ...settings.hours, [j.id]: hours } })
+            }} style={{ fontSize: 12.5 }}>
+              {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}
+            </select>
+            <button className="btn sm ghost" disabled={running !== null} onClick={() => void runJob(j.id)}>
+              {running === j.id ? <Loader2 size={13} className="spin" /> : <Play size={13} />} 立即运行
+            </button>
+          </span>
+        </SettingRow>
+      ))}
+    </GearSettings>
+  )
+
   return (
-    <ToolShell wide title={card?.name ?? selected} desc="该平台全部数据与设置" onBack={onBack}>
-      <button className="btn sm ghost" onClick={() => setSelected(null)} style={{ marginBottom: 12 }}>
-        <ArrowLeft size={14} /> 全部平台
-      </button>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12, alignItems: 'start' }}>
-        {/* 账号列表 */}
-        <div style={blockStyle}>
-          <div style={blockTitle}>账号列表</div>
-          {accountsLoading && <div style={subText}><Loader2 size={13} className="spin" /> 查询中…</div>}
-          {!accountsLoading && accounts.length === 0 && (
-            <div style={subText}>{card?.kind === 'status' ? card.statusText : '还没有账号'}</div>
-          )}
-          {selectedAccount && <button className="btn sm" style={{ marginBottom: 8 }} onClick={() => setSelectedAccount(null)}>← 返回账号列表</button>}
-          <div style={{ display: 'grid', gap: 8 }}>
-          {accounts.filter(a => !selectedAccount || a.id === selectedAccount).map(a => (
-            <button key={a.id} type="button" onClick={() => setSelectedAccount(a.id)} style={{ ...cardStyle, padding: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 700 }}>{accountDisplayName(selected, a.id, a.label)}</div>
-              <div style={{ ...subText, marginTop: 4 }}>{a.detail}</div>
-            </button>
-          ))}
-          </div>
-          {card?.kind !== 'status' && (
-            <button className="btn sm" style={{ marginTop: 10 }} onClick={isWb ? onOpenPool : () => document.getElementById('points-checkin-embed')?.scrollIntoView({ behavior: 'smooth' })}>
-              <Plus size={13} /> 添加账号
-            </button>
-          )}
-        </div>
-
-        {/* 自动化开关 */}
-        <div style={blockStyle}>
-          <div style={blockTitle}>自动化开关</div>
-          {isWb && (
-            <>
-              <div style={rowStyle}>
-                <span style={{ fontSize: 13 }}>每日签到<div style={subText}>同一开关同一数据，不重复领</div></span>
-                <JellyToggle checked={getPlatformEnabled('workbuddy') && getAutoCheckinEnabled()} onChange={v => {
-                  setPlatformEnabled('workbuddy', v); setAutoCheckinEnabled(v); setNonce(n => n + 1)
-                }} />
-              </div>
-              {POINTS_JOBS.map(j => (
-                <div key={j.id} style={{ ...rowStyle, cursor: 'pointer', position: 'relative', zIndex: 1 }} onClick={() => toggleJob(j.id, !settings.enabled[j.id])}>
-                  <span style={{ fontSize: 13, flex: 1, minWidth: 0 }}>{j.name}<div style={subText}>{j.desc}</div></span>
-                  <span onClick={e => e.stopPropagation()} style={{ flexShrink: 0, position: 'relative', zIndex: 2 }}>
-                    <JellyToggle checked={settings.enabled[j.id]} onChange={v => toggleJob(j.id, v)} />
-                  </span>
-                </div>
-              ))}
-              {confirmTasks && (
-                <div style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.6 }}>
-                  任务奖励靠事件链模拟客户端行为打分，收益最大、风控风险也最高，代价是账号本身。确认开启？
-                  <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                    <button className="btn sm primary" onClick={() => {
-                      setConfirmTasks(false)
-                      updateSettings({ ...readPointsSettings(), tasksRiskAck: true, enabled: { ...readPointsSettings().enabled, tasks: true } })
-                    }}>确认开启</button>
-                    <button className="btn sm ghost" onClick={() => setConfirmTasks(false)}>取消</button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-          {checkinMeta && !isWb && (
-            <div style={rowStyle}>
-              <span style={{ fontSize: 13 }}>每日签到<div style={subText}>同一开关同一数据，不重复领</div></span>
-              <JellyToggle checked={getPlatformEnabled(checkinMeta.id) && getAutoCheckinEnabled()} onChange={v => {
-                setPlatformEnabled(checkinMeta.id, v); setAutoCheckinEnabled(v); setNonce(n => n + 1)
-              }} />
-            </div>
-          )}
-          {card?.kind === 'status' && <div style={subText}>{card.statusText}，无需开关。</div>}
-        </div>
-
-        {/* 今日收益明细 */}
-        <div style={blockStyle}>
-          <div style={blockTitle}>今日收益明细</div>
-          {isWb && (
-            <>
-              <div style={rowStyle}><span style={{ fontSize: 13 }}>今日合计</span><span>+{ledger.todayPoints} 积分</span></div>
-              <div style={rowStyle}><span style={{ fontSize: 13 }}>累计</span><span>{ledger.cumulative} 积分</span></div>
-              {todayEntries.length === 0 && <div style={subText}>今天还没有运行记录</div>}
-              {todayEntries.slice(-8).reverse().map((e, i) => (
-                <div key={i} style={rowStyle}>
-                  <span style={{ fontSize: 12.5 }}>{e.action} · {e.account}</span>
-                  <span style={{ ...subText, textAlign: 'right' }}>{e.ok ? (e.points ? `+${e.points}` : e.message) : `失败：${e.message}`}</span>
-                </div>
-              ))}
-            </>
-          )}
-          {!isWb && checkinToday.length === 0 && <div style={subText}>今天还没有签到记录</div>}
-          {!isWb && checkinToday.map((i, k) => (
-            <div key={k} style={rowStyle}>
-              <span style={{ fontSize: 12.5 }}>{i.label}</span>
-              <span style={subText}>{i.message}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* 调度设置 */}
-        <div style={blockStyle}>
-          <div style={blockTitle}>调度设置</div>
-          {isWb && POINTS_JOBS.map(j => (
-            <div key={j.id} style={rowStyle}>
-              <span style={{ fontSize: 13 }}>{j.name}</span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <select
-                  value={settings.hours[j.id][0]}
-                  onChange={e => {
-                    const h = Number(e.target.value)
-                    const hours = j.id === 'travel' ? [h, settings.hours.travel[1] ?? 21] : [h]
-                    updateSettings({ ...settings, hours: { ...settings.hours, [j.id]: hours } })
-                  }}
-                  style={{ fontSize: 12.5 }}
-                >
-                  {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}
-                </select>
-                <button className="btn sm ghost" disabled={running !== null} onClick={() => void runJob(j.id)}>
-                  {running === j.id ? <Loader2 size={13} className="spin" /> : <Play size={13} />} 立即运行
-                </button>
-              </span>
-            </div>
-          ))}
-          {isWb && <div style={{ ...subText, marginTop: 8 }}>猫猫旅行另有第二时点 {String(settings.hours.travel[1] ?? 21).padStart(2, '0')}:00 回收。App 没开不跑，醒来补跑。</div>}
-          {!isWb && <div style={subText}>每日签到在 App 打开/解锁后自动跑，也可在下方签到区立即签。</div>}
-        </div>
+    <ToolShell wide title={card?.name ?? selected} desc="" onBack={onBack}>
+      <SummaryRow
+        title={card?.name ?? selected}
+        chips={[`${accounts.length} 个账号`, `今日 +${Math.round(todayTotal)} ${unit}`]}
+        onBack={() => setSelected(null)}
+        gear={gear}
+      />
+      {accountsLoading && <div style={subText}><Loader2 size={13} className="spin" /> 查询中…</div>}
+      {!accountsLoading && accounts.length === 0 && (
+        <div style={subText}>{card?.kind === 'status' ? card.statusText : '还没有账号'}</div>
+      )}
+      {selectedAccount && <button className="btn sm" style={{ marginBottom: 8 }} onClick={() => setSelectedAccount(null)}>← 返回账号列表</button>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 272px), 1fr))', gap: 14 }}>
+        {accounts.filter(a => !selectedAccount || a.id === selectedAccount).map(a => (
+          <button key={a.id} type="button" onClick={() => setSelectedAccount(a.id)} style={{ ...cardStyle, padding: 16, borderRadius: 16 }}>
+            <div style={{ fontSize: 15, fontWeight: 700 }}>{accountDisplayName(selected, a.id, a.label)}</div>
+            <div style={{ ...subText, marginTop: 6 }}>{a.detail}</div>
+          </button>
+        ))}
       </div>
+      <AutomationCapsules items={autoItems} />
+      {confirmTasks && (
+        <div style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.6 }}>
+          任务奖励靠事件链模拟客户端行为打分，收益最大、风控风险也最高，代价是账号本身。确认开启？
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <button className="btn sm primary" onClick={() => {
+              setConfirmTasks(false)
+              updateSettings({ ...readPointsSettings(), tasksRiskAck: true, enabled: { ...readPointsSettings().enabled, tasks: true } })
+            }}>确认开启</button>
+            <button className="btn sm ghost" onClick={() => setConfirmTasks(false)}>取消</button>
+          </div>
+        </div>
+      )}
+      <EarningsFold
+        totalText={`+${Math.round(todayTotal)} ${unit}`}
+        entries={isWb
+          ? todayEntries.slice().reverse().map(e => ({ name: e.account, what: e.action, amount: e.ok ? (e.points ? `+${e.points} ${unit}` : e.message) : `失败：${e.message}`, positive: !!e.points }))
+          : checkinToday.map(i => ({ name: i.label, what: '每日签到', amount: i.message, positive: i.outcome === 'claimed' }))}
+      />
       {checkinMeta && (
         <div id="points-checkin-embed" style={{ marginTop: 16 }}>
-          <div style={{ ...blockTitle, marginBottom: 8 }}>签到与账号</div>
           <CheckinTool sessionPwd={sessionPwd} onUnlock={onUnlock ?? (() => {})} notify={notify} onOpenPool={onOpenPool} onlyPlatform={checkinMeta.id} />
         </div>
       )}
