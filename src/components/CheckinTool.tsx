@@ -281,7 +281,7 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
   notify: (msg: string) => void
   /** 缺省 = 独立成页（手机端底部导航直达），不显示「返回工坊」按钮 */
   onBack?: () => void
-  /** v0.1.609：池为空时「去添加账号」直达工坊 AI 账户池 */
+  /** v0.1.609：池为空时「去添加账号」直达工坊 账号/签到 */
   onOpenPool?: () => void
   /** v0.1.611：签到中心并入积分自动化后，详情内嵌单平台签到区（无页签/标题） */
   onlyPlatform?: CheckinPlatformId
@@ -311,7 +311,7 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
       ? '签到记录已清空（自动签到开着，今天会再跑一次，各平台会显示已领）'
       : '签到记录已清空')
   }
-  // v0.1.609：WorkBuddy 账号池页签整体迁到工坊「AI 账户池」，本页只留签到本身
+  // v0.1.609：WorkBuddy 账号池页签整体迁到工坊「账号/签到」，本页只留签到本身
   const [wbEnabled, setWbEnabled] = useState(() => getPlatformEnabled('workbuddy'))
   const [mmEnabled, setMmEnabled] = useState(() => getPlatformEnabled('minimax'))
   const [busy, setBusy] = useState('')
@@ -559,9 +559,9 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
       )}
 
       {!onlyPlatform && (<div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, padding: '0 4px', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 12.5, color: 'var(--text-3)', flex: 1, minWidth: 200 }}>凭据只存本机、不上云：点「导出凭据」生成加密文件，传到手机后在手机积分自动化里点「导入凭据」选它即可（需同一主密码）。</span>
+        <span style={{ fontSize: 12.5, color: 'var(--text-3)', flex: 1, minWidth: 200 }}>凭据只存本机、不上云：点「导出凭据」生成加密文件，传到手机后在手机 账号/签到积分自动化页签里点「导入凭据」选它即可（需同一主密码）。</span>
         <button className="btn sm" onClick={async () => {
-          try { const text = await exportTokenCredentials(sessionPwd); await saveExportFile('ai-cube-checkin-credentials.json', text); notify('凭据文件已导出（主密码加密）：传到手机后在积分自动化导入') }
+          try { const text = await exportTokenCredentials(sessionPwd); await saveExportFile('ai-cube-checkin-credentials.json', text); notify('凭据文件已导出（主密码加密）：传到手机后在 账号/签到导入') }
           catch (e) { notify(e instanceof Error ? e.message : '导出失败') }
         }}>导出凭据</button>
         <label className="btn sm" style={{ cursor: 'pointer' }}>
@@ -612,7 +612,7 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
           <PlatformIcon id="workbuddy" />
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 700, fontSize: 15 }}>WorkBuddy（账号池）</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{aggText(poolStatuses.length, wbDone, wbClaimable) || '池里每个账号每天 100 积分，在工坊「AI 账户池」里添加/管理账号'}</div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{aggText(poolStatuses.length, wbDone, wbClaimable) || '池里每个账号每天 100 积分，在工坊「账号/签到」里添加/管理账号'}</div>
           </div>
           {poolStatuses.length > 0 && (
             <button className="btn sm ghost" onClick={() => setWbOpen(!wbShowList)}>{wbShowList ? '收起' : '展开'}</button>
@@ -631,7 +631,7 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
         <GuideFold id="workbuddy" />
         {poolStatuses.length === 0 && (
           <div style={{ fontSize: 13, color: 'var(--text-3)', marginTop: 10 }}>
-            {'账号池还是空的：去工坊「AI 账户池」添加账号，回来就能逐个签到。'}
+            {'账号池还是空的：去工坊「账号/签到」添加账号，回来就能逐个签到。'}
             {onOpenPool && <button className="btn sm" style={{ marginLeft: 10 }} onClick={onOpenPool}>去添加账号</button>}
           </div>
         )}

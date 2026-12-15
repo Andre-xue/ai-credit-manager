@@ -416,7 +416,7 @@ export function MiniView() {
               )
             })()}
             {!lastRun && hasCheckinSources() && <div style={{ marginTop: 6, fontSize: 12, color: c.sub }}>点下面「一键立即运行」，签到与已开启的自动化项一起跑，不用打开主窗口。</div>}
-            {!hasCheckinSources() && <div style={{ marginTop: 6, fontSize: 12, color: c.sub }}>还没连接签到账号（在主窗口工坊「积分自动化」里添加，WorkBuddy 在 AI 账户池里）。</div>}
+            {!hasCheckinSources() && <div style={{ marginTop: 6, fontSize: 12, color: c.sub }}>还没连接签到账号（在主窗口工坊「账号/签到」里添加）。</div>}
             {checkMsg && <div style={{ marginTop: 6, fontSize: 12, color: c.text }}>{checkMsg}</div>}
             {needPwd && (
               <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
@@ -430,14 +430,14 @@ export function MiniView() {
               {checkinPrimary === 'done' ? (
                 <>
                   <button onClick={() => setDetailOpen(v => !v)} style={{ ...btn, flex: 1 }}>{detailOpen ? '收起明细' : '看明细'}</button>
-                  <button onClick={() => goMain('checkin')} style={{ ...btn, flex: 1 }}>打开积分自动化</button>
+                  <button onClick={() => goMain('checkin')} style={{ ...btn, flex: 1 }}>打开账号/签到</button>
                 </>
               ) : (
                 <>
                   <button onClick={() => void doCheckin()} disabled={checking} style={{ ...primaryBtn, flex: 1, opacity: checking ? 0.6 : 1 }}>
                     {checking ? '运行中…' : checkinPrimary === 'retry' ? '重试失败项' : '一键立即运行'}
                   </button>
-                  <button onClick={() => goMain('checkin')} style={{ ...btn, flex: 1 }}>打开积分自动化</button>
+                  <button onClick={() => goMain('checkin')} style={{ ...btn, flex: 1 }}>打开账号/签到</button>
                 </>
               )}
             </div>

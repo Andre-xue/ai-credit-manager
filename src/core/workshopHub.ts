@@ -36,7 +36,8 @@ export function visibleWorkshopCards<T extends WorkshopCardLike>(cards: readonly
 export function loadWorkshopFavs(): string[] {
   try {
     const v = JSON.parse(localStorage.getItem(WORKSHOP_FAVS_KEY) ?? '[]')
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+    // v0.1.647：积分自动化卡并入账户池，旧收藏 id 迁移到 accountpool
+    return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string').map(x => x === 'pointsauto' ? 'accountpool' : x))] : []
   } catch { return [] }
 }
 

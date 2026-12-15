@@ -113,7 +113,7 @@ const ChatTranslateView = lazy(() => import('./components/ChatTranslateView').th
 const LocalImageView = lazy(() => import('./components/LocalImageView').then(m => ({ default: m.LocalImageView })))
 const LocalVideoView = lazy(() => import('./components/LocalVideoView').then(m => ({ default: m.LocalVideoView })))
 const WorkshopView = lazy(() => import('./components/WorkshopView').then(m => ({ default: m.WorkshopView })))
-const PointsAutoTool = lazy(() => import('./components/PointsAutoTool').then(m => ({ default: m.PointsAutoTool })))
+const PoolPointsTool = lazy(() => import('./components/PoolPointsTool').then(m => ({ default: m.PoolPointsTool })))
 const RemoteDesktopTool = lazy(() => import('./components/RemoteDesktopTool').then(m => ({ default: m.RemoteDesktopTool })))
 const AgentWorkbench = lazy(() => import('./components/AgentWorkbench').then(m => ({ default: m.AgentWorkbench })))
 const AIView = lazy(() => import('./components/AIView').then(m => ({ default: m.AIView })))
@@ -1676,7 +1676,7 @@ function App() {
           {tab === 'checkin' && (
             <div className="phone-checkin">
               {isPhone && <div style={{ marginBottom: 10 }}><button className="btn sm ghost" onClick={() => openTab('more')}><ArrowLeft size={14} /> 返回更多</button></div>}
-              <PointsAutoTool sessionPwd={sessionPwd} notify={notify} onBack={isPhone ? () => openTab('more') : () => openTab('workshop')} onOpenPool={() => openWorkshopTool('accountpool')} onUnlock={unlockSession} />
+              <PoolPointsTool sessionPwd={sessionPwd} notify={notify} onBack={isPhone ? () => openTab('more') : () => openTab('workshop')} onOpenAgents={() => openTab('agents')} onUnlock={unlockSession} initialTab="points" />
             </div>
           )}
 

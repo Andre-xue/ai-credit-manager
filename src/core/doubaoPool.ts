@@ -268,7 +268,7 @@ export async function doubaoChat(
   opts: { model: string; onDelta?: (d: string) => void },
 ): Promise<{ text: string; accountLabel: string }> {
   const metas = listTokenMeta('doubao')
-  if (!metas.length) throw new Error('豆包账号池是空的，先到 AI 账户池登录豆包')
+  if (!metas.length) throw new Error('豆包账号池是空的，先到 账号/签到登录豆包')
   const prompt = messages.map(m => (m.role === 'user' ? m.content : `[${m.role}] ${m.content}`)).join('\n\n')
   let lastError = ''
   for (const meta of metas) {

@@ -17,7 +17,7 @@ import { listTokenMeta } from '../core/tokenPool'
 import { platformMeta, type CheckinPlatformId } from '../core/checkinPlatforms'
 
 /**
- * AI 账户池（v0.1.615 卡片式）：国内/国外分组、横向排列卡片，卡带
+ * 账号/签到（v0.1.615 卡片式）：国内/国外分组、横向排列卡片，卡带
  * 账号数/状态/积分，点卡进管理；解释小字删。九卡全部真状态。
  */
 export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAgents }: {
@@ -165,7 +165,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
   )
 
   return (
-    <ToolShell wide title="AI 账户池" desc="" onBack={onBack}>
+    <ToolShell wide title="账号/签到" desc="" onBack={onBack}>
       {globalBar}
       {row('国内', [
         card('WorkBuddy 账号池',

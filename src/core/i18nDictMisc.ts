@@ -259,6 +259,8 @@ export const PART_MISC: Record<string, Partial<Record<Lang, string>>> = {
   '随身桌面': { 'zh-TW': '隨身桌面', en: 'Remote desktop', ja: 'リモートデスクトップ', ko: '원격 데스크톱' },
   '手机控制桌面 ID/IP': { 'zh-TW': '手機控制桌面 ID/IP', en: 'Control a desktop by ID/IP from your phone', ja: 'スマホからID/IPでデスクトップを操作', ko: '휴대폰에서 ID/IP로 데스크톱 제어' },
   '积分自动化': { 'zh-TW': '積分自動化', en: 'Points automation', ja: 'ポイント自動化', ko: '포인트 자동화' },
+  '账号/签到': { 'zh-TW': '帳號/簽到', en: 'Accounts / Check-in', ja: 'アカウント/チェックイン', ko: '계정/출석' },
+  '账号池与积分自动化': { 'zh-TW': '帳號池與積分自動化', en: 'Account pool & points automation', ja: 'アカウントプールとポイント自動化', ko: '계정 풀 및 포인트 자동화' },
   '各平台签到与领分': { 'zh-TW': '各平台簽到與領分', en: 'Check-ins and points across platforms', ja: '各プラットフォームのチェックインとポイント', ko: '플랫폼별 출석과 포인트' },
   '每日签到': { 'zh-TW': '每日簽到', en: 'Daily check-in', ja: '毎日チェックイン', ko: '매일 출석' },
   '总估值、体检与账户额度': { 'zh-TW': '總估值、體檢與帳戶額度', en: 'Total value, health checks and account quotas', ja: '総額、ヘルスチェックとアカウント枠', ko: '총액, 상태 점검 및 계정 할당량' },

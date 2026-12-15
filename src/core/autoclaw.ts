@@ -361,7 +361,7 @@ export async function autoclawChat(
   opts: { model: string; onDelta?: (d: string) => void },
 ): Promise<{ text: string; accountLabel: string }> {
   const accounts = listAutoclawAccounts().filter(a => !a.needsRelogin)
-  if (!accounts.length) throw new Error('AutoClaw 账号池是空的，先到 AI 账户池添加 AutoClaw 账号')
+  if (!accounts.length) throw new Error('AutoClaw 账号池是空的，先到 账号/签到添加 AutoClaw 账号')
   const now = Date.now()
   const ordered = orderAccountsByStrategy(accounts, 'autoclaw', a => ({ avail: a.wallet?.total }))
   let lastError = ''

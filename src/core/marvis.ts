@@ -452,7 +452,7 @@ export async function marvisChat(
   opts: { model: string; onDelta?: (d: string) => void },
 ): Promise<MarvisChatResult> {
   const accounts = listMarvisAccounts().filter(a => !a.needsRelogin)
-  if (!accounts.length) throw new Error('Marvis 账号池是空的，先到 AI 账户池添加 Marvis 账号')
+  if (!accounts.length) throw new Error('Marvis 账号池是空的，先到 账号/签到添加 Marvis 账号')
   const now = Date.now()
   const ordered = orderAccountsByStrategy(accounts, 'marvis', a => ({ avail: a.wallet?.avail, resetAt: a.wallet?.resetAt }))
   let lastError = ''

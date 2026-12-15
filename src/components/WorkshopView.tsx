@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   FolderCog, FileText, Languages, PenLine, Image as ImageIcon, Images, SearchCheck, Search, Table2, Mic,
-  ArrowLeft, Copy, Loader2, Upload, Hammer, ChevronRight, Users, Star, Coins, MonitorSmartphone, Trophy, Sparkles,
+  ArrowLeft, Copy, Loader2, Upload, Hammer, ChevronRight, Users, Star, MonitorSmartphone, Trophy, Sparkles,
 } from 'lucide-react'
 import { workshopSkillMeta } from '../core/workshopSkills'
 import type { Account } from '../core/types'
@@ -16,8 +16,7 @@ import { buildSearchContextCached } from '../core/webSearch'
 import { needsBinaryParse, parseBinaryDocument } from '../core/documentParse'
 import { FileManagerView } from './FileManagerView'
 import { GalleryView } from './GalleryView'
-import { AccountPoolTool } from './AccountPoolTool'
-import { PointsAutoTool } from './PointsAutoTool'
+import { PoolPointsTool } from './PoolPointsTool'
 import { RemoteDesktopTool } from './RemoteDesktopTool'
 import { GithubRankTool } from './GithubRankTool'
 import { SkillLibTool } from './SkillLibTool'
@@ -486,12 +485,12 @@ export function WorkshopView({ accounts, sessionPwd, notify, onOpenTab, settings
 
   if (tool === 'files') return <FileManagerView accounts={accounts} sessionPwd={sessionPwd} notify={notify} onBack={back} />
   if (tool === 'gallery') return <GalleryView accounts={accounts} sessionPwd={sessionPwd} notify={notify} onBack={back} />
-  if (tool === 'dailycheckin') return <PointsAutoTool sessionPwd={sessionPwd} notify={notify} onBack={back} onOpenPool={() => setTool('accountpool')} onUnlock={onUnlock} />
-  // v0.1.609：AI 账户池页（国内/国外两排，WorkBuddy 池管理整体迁入；
+  if (tool === 'dailycheckin') return <PoolPointsTool sessionPwd={sessionPwd} notify={notify} onBack={back} onUnlock={onUnlock} onOpenAgents={() => onOpenTab('agents')} initialTab="points" />
+  // v0.1.609：账号/签到页（国内/国外两排，WorkBuddy 池管理整体迁入；
   // 每日签到页只留签到本身，工具大全整页已删）
-  if (tool === 'accountpool') return <AccountPoolTool sessionPwd={sessionPwd} onUnlock={onUnlock ?? (() => {})} notify={notify} onBack={back} onOpenAgents={() => onOpenTab('agents')} />
-  // v0.1.611：积分自动化独立页（与账户池并列，只管赚积分）
-  if (tool === 'pointsauto') return <PointsAutoTool sessionPwd={sessionPwd} notify={notify} onBack={back} onOpenPool={() => setTool('accountpool')} onUnlock={onUnlock} />
+  if (tool === 'accountpool') return <PoolPointsTool sessionPwd={sessionPwd} onUnlock={onUnlock} notify={notify} onBack={back} onOpenAgents={() => onOpenTab('agents')} />
+  // v0.1.647：旧积分自动化深链落整合页积分页签，不留死入口
+  if (tool === 'pointsauto') return <PoolPointsTool sessionPwd={sessionPwd} notify={notify} onBack={back} onUnlock={onUnlock} onOpenAgents={() => onOpenTab('agents')} initialTab="points" />
   if (tool === 'remotedesktop') return <RemoteDesktopTool notify={notify} onBack={back} />
   if (tool === 'githubrank') return <GithubRankTool notify={notify} onBack={back} />
   if (tool === 'skilllib') return <SkillLibTool notify={notify} onBack={back} />
@@ -564,7 +563,6 @@ export function WorkshopView({ accounts, sessionPwd, notify, onOpenTab, settings
         ...(isDesktopApp() ? [{ id: 'mail', ...workshopSkillMeta('mail'), tag: '统一收件箱', grad: 'g5', icon: <Mail size={21} />, action: () => setTool('mail'), isNew: true }] : []),
         ...(isDesktopApp() ? [{ id: 'translator', ...workshopSkillMeta('translator'), tag: '划词截图', grad: 'g2', icon: <Globe size={21} />, action: () => setTool('translator'), isNew: true }] : []),
         { id: 'accountpool', ...workshopSkillMeta('accountpool'), tag: '账号池', grad: 'g4', icon: <Users size={21} />, action: () => setTool('accountpool'), isNew: true },
-        { id: 'pointsauto', ...workshopSkillMeta('pointsauto'), tag: '赚积分', grad: 'g3', icon: <Coins size={21} />, action: () => setTool('pointsauto'), isNew: true },
         { id: 'remotedesktop', ...workshopSkillMeta('remotedesktop'), tag: '远程桌面', grad: 'g5', icon: <MonitorSmartphone size={21} />, action: () => setTool('remotedesktop'), isNew: true },
         { id: 'githubrank', ...workshopSkillMeta('githubrank'), tag: 'Star 排行', grad: 'g6', icon: <Trophy size={21} />, action: () => setTool('githubrank'), isNew: true },
         { id: 'skilllib', ...workshopSkillMeta('skilllib'), tag: '一键装', grad: 'g4', icon: <Sparkles size={21} />, action: () => setTool('skilllib'), isNew: true },

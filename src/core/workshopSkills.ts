@@ -21,11 +21,10 @@ export const WORKSHOP_SKILLS: WorkshopSkill[] = [
   { id: 'watch', name: '看剧', desc: 'AI 找剧、热门推荐、直播、点播：App 内播放器直接看，直播多套源自动切换，点播带选集与续播；片单与追剧日历只存本机。' },
   { id: 'mail', name: '邮箱', desc: 'Gmail、Outlook、QQ、163、iCloud 等全部邮箱一个收件箱：验证码自动分类、实时同步、凭据只存本机。' },
   { id: 'translator', name: '翻译助手', desc: '在任何应用里划词、框选截图就能翻译：全局快捷键取词、本地 OCR、译文小窗可复制/替换/朗读，引擎用你现有模型与免费路线。' },
-  { id: 'accountpool', name: 'AI 账户池', desc: 'WorkBuddy 账号池管理：账号列表、添加账号、轮换冷却与签到状态，免费模型国内排同池。' },
+  { id: 'accountpool', name: '账号/签到', desc: '账户池与积分自动化一处管：16 平台账号卡、分配策略、签到领分与自动化开关，页签切换。' },
   { id: 'remotedesktop', name: '随身桌面', desc: '远程桌面：连接在魔方内部完成，设备列表、ID/IP 连接与可信设备名单一处管。' },
   { id: 'githubrank', name: '开源排行', desc: 'GitHub 开源项目按 Star 排行：分平台分分类，点开看简介、地址、最新版下载与各平台安装方法，数据每日实时拉取。' },
   { id: 'skilllib', name: 'Skill 库', desc: '给各 AI 工具装现成技能：国内/国外、公司、用途、功能四级挑，Star 排行九宫格，原生工具一键装、网页版明示仅提示词。' },
-  { id: 'pointsauto', name: '积分自动化', desc: '各渠道赚积分一处管：平台卡片点开看账号、开关、收益与调度，WorkBuddy 活跃上报/任务奖励/连登/猫猫旅行默认关逐项开。' },
 ]
 
 const BY_ID = new Map(WORKSHOP_SKILLS.map(s => [s.id, s]))

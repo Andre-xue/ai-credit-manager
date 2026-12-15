@@ -84,6 +84,10 @@ describe('收藏本机记忆', () => {
     localStorage.setItem(WORKSHOP_FAVS_KEY, JSON.stringify([1, 'ok', null]))
     expect(loadWorkshopFavs()).toEqual(['ok'])
   })
+  it('旧积分自动化收藏迁移到账户池（647 整合）', () => {
+    localStorage.setItem(WORKSHOP_FAVS_KEY, JSON.stringify(['pointsauto', 'accountpool', 'watch']))
+    expect(loadWorkshopFavs()).toEqual(['accountpool', 'watch'])
+  })
   it('toggle 收藏与取消', () => {
     expect(toggleWorkshopFav([], 'mail')).toEqual(['mail'])
     expect(toggleWorkshopFav(['mail'], 'mail')).toEqual([])

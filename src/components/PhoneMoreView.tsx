@@ -44,7 +44,7 @@ export function PhoneMoreView({ onOpenTab, onOpenSettings, cloud, checkinBadge }
 }) {
   const rows: MoreRow[] = [
     { id: 'dashboard', icon: <LayoutDashboard size={19} />, title: t('额度看板'), desc: t('总估值、体检与账户额度'), run: () => onOpenTab('dashboard') },
-    { id: 'checkin', icon: <CalendarCheck2 size={19} />, title: t('积分自动化'), desc: t('各平台签到与领分'), badge: checkinBadge && checkinBadge > 0 ? checkinBadge : undefined, run: () => onOpenTab('checkin') },
+    { id: 'checkin', icon: <CalendarCheck2 size={19} />, title: t('账号/签到'), desc: t('账号池与积分自动化'), badge: checkinBadge && checkinBadge > 0 ? checkinBadge : undefined, run: () => onOpenTab('checkin') },
     { id: 'remotedesktop', icon: <MonitorSmartphone size={19} />, title: t('随身桌面'), desc: t('手机控制桌面 ID/IP'), run: () => onOpenTab('remotedesktop') },
     { id: 'githubrank', icon: <Trophy size={19} />, title: t('开源排行'), desc: t('GitHub 项目 Star 排行'), run: () => onOpenTab('githubrank') },
     { id: 'skilllib', icon: <Sparkles size={19} />, title: t('Skill 库'), desc: t('AI 工具技能 Star 排行'), run: () => onOpenTab('skilllib') },
