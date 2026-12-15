@@ -119,8 +119,8 @@ export function ToolShell({ title, desc, onBack, wide, children }: { title: stri
         {onBack && <button className="btn sm ghost" onClick={onBack}><ArrowLeft size={14} /> 返回工坊</button>}
         <button className="btn sm ghost" title="刷新本页" onClick={() => setNonce(n => n + 1)}><RefreshCw size={14} /></button>
       </div>
-      <h3 className="ws-tool-title">{title}</h3>
-      <p className="ws-tool-desc">{desc}</p>
+      {title && <h3 className="ws-tool-title">{title}</h3>}
+      {desc && <p className="ws-tool-desc">{desc}</p>}
       <div key={nonce}>{children}</div>
     </div>
   )

@@ -14,6 +14,7 @@ import { DoubaoPoolPanel } from './DoubaoPoolPanel'
 import { listDoubaoAccounts } from '../core/doubaoPool'
 import { CheckinTool } from './CheckinTool'
 import { listTokenMeta } from '../core/tokenPool'
+import { listMmMeta } from '../core/mmPool'
 import { platformMeta, getPlatformEnabled, setPlatformEnabled, type CheckinPlatformId } from '../core/checkinPlatforms'
 import { SummaryRow, GearSettings, SettingRow, AutomationCapsules, EarningsFold } from './PlatformDetail'
 import { POINTS_JOBS, readPointsSettings, savePointsSettings, togglePointsJobSettings, readPointsLedger } from '../core/pointsAuto'
@@ -85,7 +86,8 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
       return <EarningsFold totalText={`+${ledger.todayPoints} ${unit}`} entries={today.slice().reverse().map(e => ({ name: e.account, what: e.action, amount: e.ok ? (e.points ? `+${e.points} ${unit}` : e.message) : `失败：${e.message}`, positive: !!e.points }))} />
     }
     const last = readLastCheckinRun()
-    const items = checkinRunIsToday(last) ? (last?.items.filter(i => i.label.startsWith('豆包')) ?? []) : []
+    const pname = platform === 'doubao' ? '豆包' : platformMeta(platform as CheckinPlatformId).name
+    const items = checkinRunIsToday(last) ? (last?.items.filter(i => i.label.startsWith(pname)) ?? []) : []
     const total = items.reduce((a, i) => a + (Number(i.message.match(/\+([\d.]+)/)?.[1]) || 0), 0)
     return <EarningsFold totalText={`+${Math.round(total)} ${unit}`} entries={items.map(i => ({ name: i.label, what: '每日签到', amount: i.message, positive: i.outcome === 'claimed' }))} />
   }
@@ -96,7 +98,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
 
   if (view === 'wbpool') {
     return (
-      <ToolShell wide title="WorkBuddy" desc="" onBack={() => setView('home')}>
+      <ToolShell wide title="" desc="" onBack={() => setView('home')}>
         <SummaryRow title="WorkBuddy" chips={[`${metas.length} 个账号`, `合计 ${creditsKnown ? Math.round(credits).toLocaleString() : '—'} 积分`, `策略 ${strategyLabel('workbuddy')}`]} onBack={() => setView('home')} gear={gearFor('workbuddy', 'WorkBuddy')} />
         <LegacyMigrationBanner sessionPwd={sessionPwd} onUnlock={onUnlock} />
         <WbPoolPanel sessionPwd={sessionPwd} onUnlock={onUnlock} notify={notify} />
@@ -108,7 +110,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
 
   if (view === 'marvis') {
     return (
-      <ToolShell wide title="Marvis" desc="" onBack={() => setView('home')}>
+      <ToolShell wide title="" desc="" onBack={() => setView('home')}>
         <SummaryRow title="Marvis" chips={[`策略 ${strategyLabel('marvis')}`]} onBack={() => setView('home')} gear={gearFor('marvis', 'Marvis')} />
         <MarvisPoolPanel notify={notify} />
       </ToolShell>
@@ -117,7 +119,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
 
   if (view === 'autoclaw') {
     return (
-      <ToolShell wide title="AutoClaw" desc="" onBack={() => setView('home')}>
+      <ToolShell wide title="" desc="" onBack={() => setView('home')}>
         <SummaryRow title="AutoClaw" chips={[`策略 ${strategyLabel('autoclaw')}`]} onBack={() => setView('home')} gear={gearFor('autoclaw', 'AutoClaw')} />
         <AutoclawPoolPanel notify={notify} />
       </ToolShell>
@@ -126,7 +128,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
 
   if (view === 'doubao') {
     return (
-      <ToolShell wide title="豆包" desc="" onBack={() => setView('home')}>
+      <ToolShell wide title="" desc="" onBack={() => setView('home')}>
         <SummaryRow title="豆包" chips={[`策略 ${strategyLabel('doubao')}`]} onBack={() => setView('home')} gear={gearFor('doubao', '豆包')} />
         <DoubaoPoolPanel notify={notify} />
         {autoCapsules('doubao')}
@@ -138,9 +140,11 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
   if (view.startsWith('checkin:')) {
     const pid = view.slice(8) as CheckinPlatformId
     return (
-      <ToolShell wide title={platformMeta(pid).name} desc="" onBack={() => setView('home')}>
-        <SummaryRow title={platformMeta(pid).name} chips={[`${listTokenMeta(pid).length} 个账号`]} onBack={() => setView('home')} gear={gearFor(pid, platformMeta(pid).name)} />
+      <ToolShell wide title="" desc="" onBack={() => setView('home')}>
+        <SummaryRow title={platformMeta(pid).name} chips={[`${pid === 'minimax' ? listMmMeta().length : listTokenMeta(pid).length} 个账号`]} onBack={() => setView('home')} gear={gearFor(pid, platformMeta(pid).name)} />
         <CheckinTool sessionPwd={sessionPwd} onUnlock={onUnlock} notify={notify} onOpenPool={() => setView('wbpool')} onlyPlatform={pid} />
+        {autoCapsules(pid)}
+        {earnings(pid, platformMeta(pid).unit)}
       </ToolShell>
     )
   }
@@ -211,7 +215,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
         (() => { const mv = listMarvisAccounts(); const avail = mv.reduce((a, m) => a + (m.wallet?.avail ?? 0), 0); const known = mv.some(m => m.wallet); return card('Marvis', [['账号', String(mv.length)], ['合计可用', known ? (avail >= 10000 ? `${(avail / 10000).toFixed(1)}万` : String(Math.round(avail))) : '—'], ['当前使用', (() => { const cur = mv.find(a => a.id === currentAccountId(mv, 'marvis')); return cur ? accountDisplayName('marvis', cur.id, cur.label) : '—' })()], ['策略', strategyLabel('marvis')]], mv.length ? '已接入' : '未添加', mv.length > 0, () => setView('marvis')) })(),
         (() => { const db = listDoubaoAccounts(); return card('豆包', [['账号', String(db.length)], ['额度', db.some(a => a.quota) ? '已查询' : '—'], ['当前使用', (() => { const cur = db.find(a => a.id === currentAccountId(db, 'doubao')); return cur ? accountDisplayName('doubao', cur.id, cur.label) : '—' })()], ['策略', strategyLabel('doubao')]], db.length ? '已接入' : '未添加', db.length > 0, () => setView('doubao')) })(),
         ...(['teleagent', 'lingxi', 'dumate', 'xiaohuanxiong', 'qoder-cn', 'minimax'] as CheckinPlatformId[]).map(pid => {
-          const n = listTokenMeta(pid).length
+          const n = pid === 'minimax' ? listMmMeta().length : listTokenMeta(pid).length
           return card(platformMeta(pid).name, [['账号', String(n)], ['签到', '每日签到']], n ? '已接入' : '未添加', n > 0, () => setView(`checkin:${pid}`))
         }),
         card('Kimi Code', [['账号', '自身登录'], ['额度', 'Plus 周额度']], '工作台派活', true, () => setView('kimi')),

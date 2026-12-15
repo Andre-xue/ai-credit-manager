@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronDown, RefreshCw, Settings, X } from 'lucide-react'
 
 /**
@@ -46,6 +46,13 @@ export function SummaryRow({ title, chips, pending, onBack, onRefresh, onAdd, ad
 
 export function GearSettings({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
+  // 653：桌面居中弹窗完整显示，手机才底部抽屉（此前桌面也贴底被截断）
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 640)
+  useEffect(() => {
+    const onResize = () => setNarrow(window.innerWidth <= 640)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   return (
     <>
       <button className="btn sm ghost" title="调度与分配" aria-label="调度与分配设置" onClick={() => setOpen(true)}>
@@ -54,11 +61,11 @@ export function GearSettings({ title, children }: { title: string; children: Rea
       {open && (
         <div
           onClick={() => setOpen(false)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.35)', zIndex: 80, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.35)', zIndex: 80, display: 'flex', alignItems: narrow ? 'flex-end' : 'center', justifyContent: 'center', padding: narrow ? 0 : 20 }}
         >
           <div
             onClick={e => e.stopPropagation()}
-            style={{ background: 'var(--panel, #fff)', color: 'var(--text)', width: 'min(430px, 100%)', borderRadius: '18px 18px 0 0', padding: 18, maxHeight: '85vh', overflowY: 'auto' }}
+            style={{ background: 'var(--panel, #fff)', color: 'var(--text)', width: 'min(430px, 100%)', borderRadius: narrow ? '18px 18px 0 0' : 18, padding: 18, maxHeight: '85vh', overflowY: 'auto' }}
           >
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
               <b style={{ flex: 1, fontSize: 15 }}>{title} · 调度与分配</b>

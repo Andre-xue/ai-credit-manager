@@ -298,26 +298,29 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
   )
 
   return (
-    <ToolShell wide title={card?.name ?? selected} desc="" onBack={onBack}>
+    <ToolShell wide title="" desc="" onBack={onBack}>
       <SummaryRow
         title={card?.name ?? selected}
         chips={[`${accounts.length} 个账号`, `今日 +${Math.round(todayTotal)} ${unit}`]}
         onBack={() => setSelected(null)}
         gear={gear}
       />
-      {accountsLoading && <div style={subText}><Loader2 size={13} className="spin" /> 查询中…</div>}
-      {!accountsLoading && accounts.length === 0 && (
+      {!checkinMeta && accountsLoading && <div style={subText}><Loader2 size={13} className="spin" /> 查询中…</div>}
+      {!checkinMeta && !accountsLoading && accounts.length === 0 && (
         <div style={subText}>{card?.kind === 'status' ? card.statusText : '还没有账号'}</div>
       )}
-      {selectedAccount && <button className="btn sm" style={{ marginBottom: 8 }} onClick={() => setSelectedAccount(null)}>← 返回账号列表</button>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 272px), 1fr))', gap: 14 }}>
+      {checkinMeta && (
+        <CheckinTool sessionPwd={sessionPwd} onUnlock={onUnlock ?? (() => {})} notify={notify} onOpenPool={onOpenPool} onlyPlatform={checkinMeta.id} />
+      )}
+      {!checkinMeta && selectedAccount && <button className="btn sm" style={{ marginBottom: 8 }} onClick={() => setSelectedAccount(null)}>← 返回账号列表</button>}
+      {!checkinMeta && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 272px), 1fr))', gap: 14 }}>
         {accounts.filter(a => !selectedAccount || a.id === selectedAccount).map(a => (
           <button key={a.id} type="button" onClick={() => setSelectedAccount(a.id)} style={{ ...cardStyle, padding: 16, borderRadius: 16 }}>
             <div style={{ fontSize: 15, fontWeight: 700 }}>{accountDisplayName(selected, a.id, a.label)}</div>
             <div style={{ ...subText, marginTop: 6 }}>{a.detail}</div>
           </button>
         ))}
-      </div>
+      </div>}
       <AutomationCapsules items={autoItems} />
       {confirmTasks && (
         <div style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.6 }}>
@@ -337,11 +340,6 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
           ? todayEntries.slice().reverse().map(e => ({ name: e.account, what: e.action, amount: e.ok ? (e.points ? `+${e.points} ${unit}` : e.message) : `失败：${e.message}`, positive: !!e.points }))
           : checkinToday.map(i => ({ name: i.label, what: '每日签到', amount: i.message, positive: i.outcome === 'claimed' }))}
       />
-      {checkinMeta && (
-        <div id="points-checkin-embed" style={{ marginTop: 16 }}>
-          <CheckinTool sessionPwd={sessionPwd} onUnlock={onUnlock ?? (() => {})} notify={notify} onOpenPool={onOpenPool} onlyPlatform={checkinMeta.id} />
-        </div>
-      )}
     </ToolShell>
   )
 }
