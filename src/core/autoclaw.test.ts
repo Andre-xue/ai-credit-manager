@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { autoclawSign, buildAutoclawMessages, jwtExpiryMs, parseAutoclawPaste, parseAutoclawWallet, AUTOCLAW_MODELS } from './autoclaw'
+import { autoclawSign, buildAutoclawMessages, jwtExpiryMs, parseAutoclawPaste, parseAutoclawWallet, AUTOCLAW_MODELS, maskPhoneLabel } from './autoclaw'
 import { md5Hex } from './marvis'
 
 describe('autoclaw protocol', () => {
@@ -33,5 +33,13 @@ describe('autoclaw protocol', () => {
   })
   it('free flash model present', () => {
     expect(AUTOCLAW_MODELS[0]).toEqual({ id: 'zai_glm-5.3-flash', name: 'GLM-5.3-Flash', free: true })
+  })
+})
+
+describe('手机号打码（651）', () => {
+  it('手机号打码，非手机号原样', () => {
+    expect(maskPhoneLabel('13812345678')).toBe('138****5678')
+    expect(maskPhoneLabel('AutoClaw 国内账号')).toBe('AutoClaw 国内账号')
+    expect(maskPhoneLabel('138****5678')).toBe('138****5678')
   })
 })

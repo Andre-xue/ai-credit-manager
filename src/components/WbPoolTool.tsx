@@ -11,6 +11,7 @@ import {
   type PoolAccountMeta, type PoolAccountState, type PoolAccountStatus, type PoolCreditInfo,
 } from '../core/wbPool'
 import { loadPoolLedger, summarizePoolLedger, loadPinnedCurrent, savePinnedCurrent } from '../core/poolCore'
+import { AccountRemarkName } from './AccountRemarkName'
 import { PinnedCurrentButton } from './PinnedCurrentButton'
 import { allLaneBreakers, clearLaneBreaker } from '../core/freeLane'
 import { POINTS_JOBS, POINTS_AUTO_EVENT, readPointsSettings, savePointsSettings, togglePointsJobSettings, type PointsAutoSettings, type PointsJob } from '../core/pointsAuto'
@@ -237,7 +238,7 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
                 <span style={{ flexShrink: 0, fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'var(--panel-2)', color: st.disabled ? 'var(--text-3)' : cooling ? '#d97706' : info?.error ? 'var(--danger, #d33)' : m.id === currentId ? '#16a34a' : 'var(--text-3)' }}>
                   {st.disabled ? '已停用' : cooling ? `冷却中 · 剩 ${coolLeftMin} 分钟` : info?.error ? '异常' : m.id === currentId ? '使用中' : '待命'}
                 </span>
-                <b style={{ fontSize: 13.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '30%' }}>{m.label}</b>
+                <span style={{ maxWidth: '38%', display: 'inline-flex', minWidth: 0 }}><AccountRemarkName platform="workbuddy" accountId={m.id} defaultName={m.label} onChange={reloadLocal} /></span>
                 {m.uid && <span style={{ fontSize: 11, color: 'var(--text-3)' }}>…{m.uid.slice(-6)}</span>}
                 {st.pinned && <span className="ws-tag">置顶</span>}
                 <span style={{ fontSize: 12, color: 'var(--text-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>

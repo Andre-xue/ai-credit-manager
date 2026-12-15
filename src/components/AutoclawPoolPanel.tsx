@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { currentAccountId, loadPinnedCurrent, savePinnedCurrent } from '../core/poolCore'
 import { PinnedCurrentButton } from './PinnedCurrentButton'
+import { AccountRemarkName } from './AccountRemarkName'
+import { accountDisplayName } from '../core/poolCore'
 import {
   listAutoclawAccounts, autoclawSendCode, autoclawLoginWithCode, autoclawAddByPaste,
-  refreshAutoclawWallet, removeAutoclawAccount, siteOf,
+  refreshAutoclawWallet, removeAutoclawAccount, siteOf, maskPhoneLabel, autoclawAccountPhone,
 } from '../core/autoclaw'
 
 /** AutoClaw 账户池管理（v0.1.639）：国内短信登录、双站粘贴兜底、钱包五桶。 */
@@ -58,14 +60,15 @@ export function AutoclawPoolPanel({ notify }: { notify: (msg: string) => void })
         {accounts.filter(a => !selectedId || a.id === selectedId).map(a => (
           <div key={a.id} onClick={() => setSelectedId(a.id)} style={{ border: `1px solid ${a.id === currentAccountId(accounts, 'autoclaw') ? '#7c3aed' : 'var(--border)'}`, borderRadius: 14, padding: 14, cursor: selectedId ? 'default' : 'pointer' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontWeight: 700, flex: 1, minWidth: 0 }}>{a.label}</span>
+              <AccountRemarkName platform="autoclaw" accountId={a.id} defaultName={maskPhoneLabel(a.label)} onChange={bump} />
               {a.id === currentAccountId(accounts, 'autoclaw') && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'rgba(124,58,237,.14)', color: '#7c3aed', fontWeight: 700 }}>使用中</span>}
               <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{siteOf(a.site).name}</span>
               {a.needsRelogin && <span style={{ fontSize: 11, color: '#dc2626', fontWeight: 700 }}>需重新登录</span>}
               {a.cooldownUntil && a.cooldownUntil > Date.now() && <span style={{ fontSize: 11, color: '#d97706', fontWeight: 700 }}>冷却中</span>}
               <button className="btn sm" disabled={busy === a.id} onClick={() => void run(a.id, async () => { await refreshAutoclawWallet(a.id); return '额度已刷新' })}>刷新额度</button>
+              {a.needsRelogin && <button className="btn sm primary" disabled={!!busy} onClick={() => void run(`relogin:${a.id}`, async () => { const ph = await autoclawAccountPhone(a.id); if (!ph) throw new Error('没存手机号，在上方输入手机号短信登录即可'); setPhone(ph); await autoclawSendCode(ph); setCodeSent(true); return `验证码已发到 ${maskPhoneLabel(ph)}，填上方验证码点短信登录` })}>重新登录</button>}
               <PinnedCurrentButton platform="autoclaw" accountId={a.id} onChange={() => bump()} />
-              <button className="btn sm" onClick={() => { if (confirm(`移除 AutoClaw 账号「${a.label}」？`)) { removeAutoclawAccount(a.id); if (loadPinnedCurrent('autoclaw') === a.id) savePinnedCurrent('autoclaw', null); bump() } }}>移除</button>
+              <button className="btn sm" onClick={() => { if (confirm(`移除 AutoClaw 账号「${accountDisplayName('autoclaw', a.id, a.label)}」？`)) { removeAutoclawAccount(a.id); if (loadPinnedCurrent('autoclaw') === a.id) savePinnedCurrent('autoclaw', null); bump() } }}>移除</button>
             </div>
             <div style={{ display: 'flex', gap: 16, marginTop: 10, flexWrap: 'wrap', fontSize: 13 }}>
               {a.wallet ? (<>

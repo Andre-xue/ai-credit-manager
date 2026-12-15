@@ -7,8 +7,9 @@ import { listPoolMeta, poolAccountStatuses, poolCredits } from '../core/wbPool'
 import { listMmMeta, mmAccountStatuses } from '../core/mmPool'
 import { listTokenMeta, loadTokenSecret } from '../core/tokenPool'
 import { listMarvisAccounts, refreshAllMarvisWallets } from '../core/marvis'
-import { listAutoclawAccounts, refreshAllAutoclawWallets } from '../core/autoclaw'
+import { listAutoclawAccounts, refreshAllAutoclawWallets, maskPhoneLabel } from '../core/autoclaw'
 import { getTokenStatus } from '../core/tokenCheckin'
+import { accountDisplayName } from '../core/poolCore'
 import { getAutoCheckinEnabled, setAutoCheckinEnabled, readLastCheckinRun, checkinRunIsToday, runAllCheckins } from '../core/checkinRun'
 import {
   POINTS_JOBS, POINTS_AUTO_EVENT, readPointsSettings, savePointsSettings, readPointsLedger,
@@ -89,7 +90,7 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
   const [ledger, setLedger] = useState(() => readPointsLedger())
   const [running, setRunning] = useState<string | null>(null)
   const [confirmTasks, setConfirmTasks] = useState(false)
-  const [accounts, setAccounts] = useState<{ label: string; detail: string }[]>([])
+  const [accounts, setAccounts] = useState<{ id: string; label: string; detail: string }[]>([])
   const [accountsLoading, setAccountsLoading] = useState(false)
   const [, setNonce] = useState(0)
 
@@ -131,39 +132,39 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
             const c = credits.find(x => x.meta.id === s.meta.id)
             const bal = c?.summary ? `余额 ${Math.round(c.summary.totalRemain)}` : ''
             const st = s.error ? s.error : s.status ? `${s.status.message} · 连签 ${s.status.streakDays} 天` : ''
-            return { label: s.meta.label, detail: [bal, st].filter(Boolean).join(' · ') || '—' }
+            return { id: s.meta.id, label: s.meta.label, detail: [bal, st].filter(Boolean).join(' · ') || '—' }
           }))
         } else if (selected === 'marvis') {
           await refreshAllMarvisWallets().catch(() => undefined)
           if (dead) return
           setAccounts(listMarvisAccounts().map(a => ({
-            label: a.label,
+            id: a.id, label: a.label,
             detail: a.needsRelogin ? '需重新登录' : a.wallet ? `可用 ${a.wallet.avail >= 10000 ? `${(a.wallet.avail / 10000).toFixed(1)}万` : Math.round(a.wallet.avail)} · 已用 ${Math.round(a.wallet.used)} · ${a.wallet.resetEstimated ? '预计' : ''}${new Date(a.wallet.resetAt).toLocaleString()} 重置` : (a.walletError ?? '额度未查询'),
           })))
         } else if (selected === 'autoclaw') {
           await refreshAllAutoclawWallets().catch(() => undefined)
           if (dead) return
           setAccounts(listAutoclawAccounts().map(a => ({
-            label: a.label,
+            id: a.id, label: maskPhoneLabel(a.label),
             detail: a.needsRelogin ? '需重新登录' : a.wallet ? `总积分 ${Math.round(a.wallet.total).toLocaleString()} · ${a.wallet.buckets.map(b => `${b.label} ${Math.round(b.balance)}`).join(' · ')}` : (a.walletError ?? '额度未查询'),
           })))
         } else if (selected === 'minimax') {
           const statuses = await mmAccountStatuses(sessionPwd || undefined).catch(() => [])
           if (dead) return
           setAccounts(statuses.map(s => ({
-            label: s.meta.label,
+            id: s.meta.id, label: s.meta.label,
             detail: s.error ?? (s.status ? `${s.status.message} · 连签 ${s.status.streakDays} 天${s.status.balance !== undefined ? ` · 余额 ${Math.round(s.status.balance)}` : ''}` : '—'),
           })))
         } else if (CHECKIN_PLATFORMS.some(p => p.id === selected)) {
           const metas = listTokenMeta(selected)
-          const rows: { label: string; detail: string }[] = []
+          const rows: { id: string; label: string; detail: string }[] = []
           for (const meta of metas) {
             try {
               const secret = await loadTokenSecret(selected, meta.id, sessionPwd || undefined)
               const st = secret ? await getTokenStatus(selected, secret) : null
-              rows.push({ label: meta.label, detail: st ? `${st.message}${st.balance !== undefined ? ` · 余额 ${Math.round(st.balance)}` : ''}` : '凭据解不开' })
+              rows.push({ id: meta.id, label: meta.label, detail: st ? `${st.message}${st.balance !== undefined ? ` · 余额 ${Math.round(st.balance)}` : ''}` : '凭据解不开' })
             } catch (e) {
-              rows.push({ label: meta.label, detail: e instanceof Error ? e.message : '状态查询失败' })
+              rows.push({ id: meta.id, label: meta.label, detail: e instanceof Error ? e.message : '状态查询失败' })
             }
           }
           if (!dead) setAccounts(rows)
@@ -274,9 +275,9 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
           )}
           {selectedAccount && <button className="btn sm" style={{ marginBottom: 8 }} onClick={() => setSelectedAccount(null)}>← 返回账号列表</button>}
           <div style={{ display: 'grid', gap: 8 }}>
-          {accounts.filter(a => !selectedAccount || a.label === selectedAccount).map(a => (
-            <button key={a.label} type="button" onClick={() => setSelectedAccount(a.label)} style={{ ...cardStyle, padding: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 700 }}>{a.label}</div>
+          {accounts.filter(a => !selectedAccount || a.id === selectedAccount).map(a => (
+            <button key={a.id} type="button" onClick={() => setSelectedAccount(a.id)} style={{ ...cardStyle, padding: 12 }}>
+              <div style={{ fontSize: 13, fontWeight: 700 }}>{accountDisplayName(selected, a.id, a.label)}</div>
               <div style={{ ...subText, marginTop: 4 }}>{a.detail}</div>
             </button>
           ))}

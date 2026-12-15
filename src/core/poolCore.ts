@@ -74,6 +74,27 @@ export function pinnedFirst<T extends { id: string }>(accounts: T[], platform: s
   if (i <= 0) return accounts
   return [accounts[i], ...accounts.slice(0, i), ...accounts.slice(i + 1)]
 }
+/** 账号自定义备注名（651）：本机映射 platform:accountId → 备注名，清空恢复默认名 */
+const REMARK_NAME_KEY = 'acm.pool.remarkName.v1'
+export function loadRemarkName(platform: string, accountId: string): string | null {
+  try {
+    const map = JSON.parse(localStorage.getItem(REMARK_NAME_KEY) ?? '{}') as Record<string, string>
+    return map[`${platform}:${accountId}`]?.trim() || null
+  } catch { return null }
+}
+export function saveRemarkName(platform: string, accountId: string, name: string | null): void {
+  try {
+    const map = JSON.parse(localStorage.getItem(REMARK_NAME_KEY) ?? '{}') as Record<string, string>
+    const v = name?.trim().slice(0, 30)
+    if (v) map[`${platform}:${accountId}`] = v; else delete map[`${platform}:${accountId}`]
+    localStorage.setItem(REMARK_NAME_KEY, JSON.stringify(map))
+  } catch { /* 忽略 */ }
+}
+/** 账号显示名：备注名优先，否则默认名 */
+export function accountDisplayName(platform: string, accountId: string, fallback: string): string {
+  return loadRemarkName(platform, accountId) ?? fallback
+}
+
 /** 当前使用账号 id：固定优先，否则第一个可用（未失效未冷却） */
 export function currentAccountId<T extends { id: string; needsRelogin?: boolean; cooldownUntil?: number }>(
   accounts: T[], platform: string,

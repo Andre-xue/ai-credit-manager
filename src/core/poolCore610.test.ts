@@ -4,6 +4,7 @@ import {
   orderByStrategy, planKeepalive, keepaliveBackoffMs, summarizePoolLedger,
   loadPoolStrategy, savePoolStrategy, loadStrategyOverride, saveStrategyOverride, effectivePoolStrategy, stickyAccountFor, bindStickyAccount,
   loadPinnedCurrent, savePinnedCurrent, pinnedFirst, currentAccountId, orderAccountsByStrategy,
+  loadRemarkName, saveRemarkName, accountDisplayName,
 } from './poolCore'
 import {
   laneBreakerState, openLaneBreaker, clearLaneBreaker, classifyLaneRefusal, laneSessionId,
@@ -173,5 +174,20 @@ describe('手动固定当前账号（650）', () => {
     const r = orderByStrategy(metas, st, { strategy: 'balanced', now, pinnedId: 'b' })
     expect(r.ready.map(m => m.id)).toEqual(['b', 'a'])
     expect(r.resting).toHaveLength(0)
+  })
+})
+
+describe('账号自定义备注名（651）', () => {
+  it('同名账号靠备注名区分，清空恢复默认，平台隔离', () => {
+    saveRemarkName('marvis', 'wx1', ' 微信大号 ')
+    saveRemarkName('marvis', 'wx2', '微信小号')
+    expect(accountDisplayName('marvis', 'wx1', '微信账号')).toBe('微信大号')
+    expect(accountDisplayName('marvis', 'wx2', '微信账号')).toBe('微信小号')
+    expect(accountDisplayName('autoclaw', 'wx1', '微信账号')).toBe('微信账号')
+    saveRemarkName('marvis', 'wx1', '  ')
+    expect(loadRemarkName('marvis', 'wx1')).toBeNull()
+    expect(accountDisplayName('marvis', 'wx1', '微信账号')).toBe('微信账号')
+    saveRemarkName('marvis', 'wx2', null)
+    expect(accountDisplayName('marvis', 'wx2', '微信账号')).toBe('微信账号')
   })
 })

@@ -23,6 +23,7 @@ import { CHECKIN_TAB_LABELS, checkinTabCategories, visibleCheckinTabs, readSaved
 import { listTokenMeta, addTokenAccount, upsertTokenAccount, removeTokenAccount, loadTokenSecret, exportTokenCredentials, importTokenCredentials, type TokenAccountMeta } from '../core/tokenPool'
 import { captureCheckinCredential, checkinLoginSupported } from '../core/checkinLogin'
 import { t } from '../core/i18n'
+import { AccountRemarkName } from './AccountRemarkName'
 import { saveExportFile } from '../core/saveFile'
 import { getTokenStatus, claimToken } from '../core/tokenCheckin'
 import type { CheckinStatus } from '../core/checkin'
@@ -244,7 +245,7 @@ function TokenPlatformSection({ id, sessionPwd, notify, onMetaChange }: { id: Ch
                 <span style={{ flexShrink: 0, fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'var(--panel-2)', color: r.error ? 'var(--danger, #d33)' : r.status?.state === 'claimable' ? 'var(--accent, #6c5ce7)' : 'var(--text-3)' }}>
                   {r.error ? '异常' : r.status?.state === 'claimable' ? '待签到' : r.status?.state === 'claimed' ? '已签 ✓' : r.status?.state === 'unavailable' ? '不可签' : '…'}
                 </span>
-                <b style={{ fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.meta.label}</b>
+                <AccountRemarkName platform={id} accountId={r.meta.id} defaultName={r.meta.label} fontSize={15} onChange={() => setRows(rs => [...rs])} />
                 <span style={{ fontSize: 12.5, color: r.error ? 'var(--danger, #d33)' : 'var(--text-3)' }}>
                   {r.error ? r.error : r.status ? <><Sparkles size={11} style={{ verticalAlign: -1 }} /> {r.status.message}{typeof r.status.balance === 'number' ? ` · 余额 ${Math.round(r.status.balance)}` : ''}</> : '状态加载中…'}
                 </span>
@@ -652,7 +653,7 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
                 <span style={{ flexShrink: 0, fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'var(--panel-2)', color: s.error ? 'var(--danger, #d33)' : s.status?.state === 'claimable' ? 'var(--accent, #6c5ce7)' : 'var(--text-3)' }}>
                   {s.error ? '异常' : s.status?.state === 'claimable' ? '待签到' : s.status?.state === 'claimed' ? '已签 ✓' : '…'}
                 </span>
-                <b style={{ fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '38%' }}>{s.meta.label}</b>
+                <span style={{ maxWidth: '42%', display: 'inline-flex', minWidth: 0 }}><AccountRemarkName platform="workbuddy" accountId={s.meta.id} defaultName={s.meta.label} fontSize={13} onChange={() => setTokenTick(t => t + 1)} /></span>
                 <span style={{ fontSize: 12, color: s.error ? 'var(--danger, #d33)' : 'var(--text-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {s.error ? s.error : s.status ? `${s.status.message}${s.status.streakDays > 0 ? ` · 连签 ${s.status.streakDays} 天` : ''}` : '状态加载中…'}
                 </span>
@@ -724,7 +725,7 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
                   <span style={{ flexShrink: 0, fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'var(--panel-2)', color: s.error ? 'var(--danger, #d33)' : s.status?.state === 'claimable' ? 'var(--accent, #6c5ce7)' : 'var(--text-3)' }}>
                     {s.error ? '异常' : s.status?.state === 'claimable' ? '待签到' : s.status?.state === 'claimed' ? '已签 ✓' : '…'}
                   </span>
-                  <b style={{ fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '34%' }}>{s.meta.label}</b>
+                  <span style={{ maxWidth: '38%', display: 'inline-flex', minWidth: 0 }}><AccountRemarkName platform="minimax" accountId={s.meta.id} defaultName={s.meta.label} fontSize={13} onChange={() => setTokenTick(t => t + 1)} /></span>
                   <span style={{ fontSize: 12, color: s.error ? 'var(--danger, #d33)' : 'var(--text-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {s.error ? s.error : s.status ? <><Sparkles size={11} style={{ verticalAlign: -1 }} /> {s.status.message}{s.status.streakDays > 0 ? ` · 连签 ${s.status.streakDays} 天` : ''}{typeof s.status.balance === 'number' ? ` · 剩余 ${Math.round(s.status.balance)}` : ''}</> : '状态加载中…'}
                   </span>

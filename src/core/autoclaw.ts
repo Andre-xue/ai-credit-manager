@@ -40,7 +40,15 @@ export interface AutoclawSecret {
   accessToken: string
   refreshToken?: string
   nickname?: string
+  /** 登录手机号（仅本机加密存，界面打码显示，重登预填用） */
+  phone?: string
   expiresAt?: number
+}
+
+/** 手机号打码：138****5678；非手机号原样 */
+export function maskPhoneLabel(label: string): string {
+  const m = /^(1[3-9]\d)(\d{4})(\d{4})$/.exec(label.trim())
+  return m ? `${m[1]}****${m[3]}` : label
 }
 
 export interface AutoclawWallet {
@@ -90,8 +98,8 @@ function deviceId(): string {
 
 export async function upsertAutoclawAccount(secret: AutoclawSecret, existingId?: string): Promise<{ meta: AutoclawAccountMeta; updated: boolean }> {
   const list = readFile()
-  const label = secret.nickname || `${siteOf(secret.site).name}账号`
-  const existing = existingId ? list.find(a => a.id === existingId) : list.find(a => a.site === secret.site && a.label === label)
+  const label = maskPhoneLabel(secret.nickname || `${siteOf(secret.site).name}账号`)
+  const existing = existingId ? list.find(a => a.id === existingId) : list.find(a => a.site === secret.site && (a.label === label || (secret.phone && a.label === secret.phone)))
   const cipher = await encryptLocalSecret(JSON.stringify(secret))
   if (existing) {
     existing.cipher = cipher
@@ -112,6 +120,14 @@ export async function upsertAutoclawAccount(secret: AutoclawSecret, existingId?:
   writeFile(list)
   const { cipher: _c, ...meta } = entry
   return { meta, updated: false }
+}
+
+/** 重登预填手机号：新账号存 secret.phone，旧账号 label 即手机号 */
+export async function autoclawAccountPhone(id: string): Promise<string> {
+  const secret = await loadSecret(id)
+  if (secret?.phone) return secret.phone
+  const label = readFile().find(a => a.id === id)?.label ?? ''
+  return /^1[3-9]\d{9}$/.test(label) ? label : ''
 }
 
 export function removeAutoclawAccount(id: string): void {
@@ -238,6 +254,7 @@ export async function autoclawLoginWithCode(phone: string, code: string): Promis
     refreshToken: typeof data.refresh_token === 'string' ? data.refresh_token.replace(/^Bearer\s+/i, '') : undefined,
     nickname: typeof data.user_name === 'string' && data.user_name ? data.user_name
       : typeof data.user_phone === 'string' ? data.user_phone : trimmedPhone,
+    phone: trimmedPhone,
     expiresAt: declared !== undefined ? (declared < 1e10 ? declared * 1000 : declared) : jwtExpiryMs(access),
   }
   const saved = await upsertAutoclawAccount(secret)
@@ -321,14 +338,22 @@ export function parseAutoclawWallet(body: Record<string, unknown> | null, now = 
 
 export async function refreshAutoclawWallet(id: string): Promise<AutoclawWallet> {
   try {
-    const secret = await ensureFresh(id)
-    const ts = String(Date.now())
-    const headers = {
-      Authorization: `Bearer ${secret.accessToken}`,
-      Accept: 'application/json',
-      'x-app-id': APP_ID, 'x-timestamp': ts, 'x-sign': autoclawSign(ts), 'x-source-id': SOURCE_ID,
+    let secret = await ensureFresh(id)
+    const fetchWallet = async (sec: AutoclawSecret) => {
+      const ts = String(Date.now())
+      const headers = {
+        Authorization: `Bearer ${sec.accessToken}`,
+        Accept: 'application/json',
+        'x-app-id': APP_ID, 'x-timestamp': ts, 'x-sign': autoclawSign(ts), 'x-source-id': SOURCE_ID,
+      }
+      return httpCall('GET', `${siteOf(sec.site).apiBase}/agent-assetmgr/api/v2/wallets?biz_app_id=${SOURCE_ID}`, headers)
     }
-    const res = await httpCall('GET', `${siteOf(secret.site).apiBase}/agent-assetmgr/api/v2/wallets?biz_app_id=${SOURCE_ID}`, headers)
+    let res = await fetchWallet(secret)
+    // 401 先自动续期重试一次（651），续不上才判需重登
+    if (res.status === 401 && secret.refreshToken) {
+      secret = await refreshSecret(id, secret)
+      res = await fetchWallet(secret)
+    }
     const wallet = parseAutoclawWallet(parseJson(res.text))
     if (!wallet) {
       if (res.status === 401) patchMeta(id, { needsRelogin: true })
@@ -368,10 +393,16 @@ export async function autoclawChat(
   for (const meta of ordered) {
     if (meta.id !== loadPinnedCurrent('autoclaw') && (meta.cooldownUntil ?? 0) > now && ordered.some(a => (a.cooldownUntil ?? 0) <= now)) continue
     try {
-      const secret = await ensureFresh(meta.id)
+      let secret = await ensureFresh(meta.id)
       const body = JSON.stringify({ model: opts.model, messages: buildAutoclawMessages(messages), stream: true })
-      const res = await httpCall('POST', `${siteOf(secret.site).apiBase}/autoclaw-proxy/proxy/autoclaw/chat/completions`,
+      let res = await httpCall('POST', `${siteOf(secret.site).apiBase}/autoclaw-proxy/proxy/autoclaw/chat/completions`,
         { ...apiHeaders(secret), Accept: 'text/event-stream' }, body)
+      // 401 先自动续期重试一次（651）
+      if (res.status === 401 && secret.refreshToken) {
+        secret = await refreshSecret(meta.id, secret)
+        res = await httpCall('POST', `${siteOf(secret.site).apiBase}/autoclaw-proxy/proxy/autoclaw/chat/completions`,
+          { ...apiHeaders(secret), Accept: 'text/event-stream' }, body)
+      }
       let content = ''
       for (const line of res.text.split('\n')) {
         const t = line.trim()
@@ -386,16 +417,16 @@ export async function autoclawChat(
       if (res.status === 200 && content) {
         if (opts.onDelta) opts.onDelta(content)
         patchMeta(meta.id, { lastError: undefined, cooldownUntil: undefined })
-        recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${meta.label}`, model: opts.model, ok: true, attempt: 1, chars: content.length })
-        return { text: content, accountLabel: meta.label }
+        recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${maskPhoneLabel(meta.label)}`, model: opts.model, ok: true, attempt: 1, chars: content.length })
+        return { text: content, accountLabel: maskPhoneLabel(meta.label) }
       }
       if (res.status === 401) patchMeta(meta.id, { needsRelogin: true, lastError: '登录态过期，请重新登录' })
       else if (res.status === 403 || res.status === 429) patchMeta(meta.id, { cooldownUntil: Date.now() + 30 * 60 * 1000, lastError: '额度不足或限流，冷却 30 分钟' })
-      lastError = `AutoClaw ${meta.label} 失败（HTTP ${res.status}）：${res.text.slice(0, 200)}`
-      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${meta.label}`, model: opts.model, ok: false, attempt: 1, chars: 0 })
+      lastError = `AutoClaw ${maskPhoneLabel(meta.label)} 失败（HTTP ${res.status}）：${res.text.slice(0, 200)}`
+      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${maskPhoneLabel(meta.label)}`, model: opts.model, ok: false, attempt: 1, chars: 0 })
     } catch (e) {
       lastError = e instanceof Error ? e.message : String(e)
-      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${meta.label}`, model: opts.model, ok: false, attempt: 1, chars: 0 })
+      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${maskPhoneLabel(meta.label)}`, model: opts.model, ok: false, attempt: 1, chars: 0 })
     }
   }
   throw new Error(lastError || 'AutoClaw 全部账号不可用')

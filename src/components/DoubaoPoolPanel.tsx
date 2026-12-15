@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { currentAccountId, loadPinnedCurrent, savePinnedCurrent } from '../core/poolCore'
 import { PinnedCurrentButton } from './PinnedCurrentButton'
+import { AccountRemarkName } from './AccountRemarkName'
+import { accountDisplayName } from '../core/poolCore'
 import { getPlatformEnabled, setPlatformEnabled } from '../core/checkinPlatforms'
 import { getAutoCheckinEnabled, setAutoCheckinEnabled } from '../core/checkinRun'
 import {
@@ -42,13 +44,13 @@ export function DoubaoPoolPanel({ notify }: { notify: (msg: string) => void }) {
         {accounts.filter(a => !selectedId || a.id === selectedId).map(a => (
           <div key={a.id} onClick={() => setSelectedId(a.id)} style={{ border: `1px solid ${a.id === currentAccountId(accounts, 'doubao') ? '#7c3aed' : 'var(--border)'}`, borderRadius: 14, padding: 14, cursor: selectedId ? 'default' : 'pointer' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontWeight: 700, flex: 1, minWidth: 0 }}>{a.label}</span>
+              <AccountRemarkName platform="doubao" accountId={a.id} defaultName={a.label} onChange={bump} />
               {a.id === currentAccountId(accounts, 'doubao') && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'rgba(124,58,237,.14)', color: '#7c3aed', fontWeight: 700 }}>使用中</span>}
               {a.quota?.plan && <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{a.quota.plan}</span>}
               <button className="btn sm" disabled={busy === a.id} onClick={() => { setBusy(a.id); void refreshDoubaoQuota(a.id).catch(e => notify(e instanceof Error ? e.message : String(e))).finally(() => { setBusy(''); bump() }) }}>刷新额度</button>
               {doubaoLoginSupported() && <button className="btn sm" disabled={!!busy} onClick={() => void doLogin(a.id)}>重新登录</button>}
               <PinnedCurrentButton platform="doubao" accountId={a.id} onChange={() => bump()} />
-              <button className="btn sm" onClick={() => { if (confirm(`移除豆包账号「${a.label}」？签到中心同账号也会移除。`)) { removeDoubaoAccount(a.id); if (loadPinnedCurrent('doubao') === a.id) savePinnedCurrent('doubao', null); bump() } }}>移除</button>
+              <button className="btn sm" onClick={() => { if (confirm(`移除豆包账号「${accountDisplayName('doubao', a.id, a.label)}」？签到中心同账号也会移除。`)) { removeDoubaoAccount(a.id); if (loadPinnedCurrent('doubao') === a.id) savePinnedCurrent('doubao', null); bump() } }}>移除</button>
             </div>
             <div style={{ display: 'flex', gap: 16, marginTop: 10, flexWrap: 'wrap', fontSize: 13 }}>
               {a.quota?.windows.length
