@@ -184,3 +184,37 @@ export function isExternalProvider(providerId?: string): boolean {
 export function defaultCategoryForProvider(providerId?: string): NoteCategory {
   return isExternalProvider(providerId) ? '外接型' : '通用型'
 }
+
+/** 选择模型七分类（v0.1.646 Ethan 拍板）：免费型/账号池/通用型/文字型/文图型/图视型/外接型 */
+export const MODEL_BUCKETS = ['免费型', '账号池', '通用型', '文字型', '文图型', '图视型', '外接型'] as const
+export type ModelBucket = typeof MODEL_BUCKETS[number]
+const POOL_KEY_PREFIXES = ['wbpool:', 'marvis:', 'autoclaw:', 'doubao:']
+/** 选项归桶：池模型→账号池；生图/视频→图视型；看图理解→文图型；免Key/免费额度→免费型 */
+export function bucketOfOption(o: { key: string; category: string; free?: boolean; vision?: boolean }): ModelBucket {
+  if (POOL_KEY_PREFIXES.some(p => o.key.startsWith(p))) return '账号池'
+  if (o.category === '生图型' || o.category === '视频型') return '图视型'
+  if (o.category === '文本（视图）型' || o.vision) return '文图型'
+  if (o.free || o.category === '免费模型') return '免费型'
+  if (o.category === '外接型') return '外接型'
+  if (o.category === '文本（文字）型') return '文字型'
+  return '通用型'
+}
+/** 旧分类存档迁移到七分类 */
+export function bucketOfSavedCategory(saved: string | undefined): ModelBucket {
+  if (saved && (MODEL_BUCKETS as readonly string[]).includes(saved)) return saved as ModelBucket
+  switch (saved) {
+    case '免费模型': return '免费型'
+    case '文本（文字）型': return '文字型'
+    case '文本（视图）型': return '文图型'
+    case '生图型': case '视频型': return '图视型'
+    case '外接型': return '外接型'
+    default: return '免费型'
+  }
+}
+/** 图视型/文图型行内标注，不误标 */
+export function bucketTagOf(o: { key: string; category: string; free?: boolean; vision?: boolean }): string | null {
+  if (o.category === '生图型') return '生图'
+  if (o.category === '视频型') return '视频'
+  if (o.category === '文本（视图）型' || o.vision) return '看图理解'
+  return null
+}

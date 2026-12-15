@@ -9,7 +9,7 @@ import { listTokenMeta, loadTokenSecret } from '../core/tokenPool'
 import { listMarvisAccounts, refreshAllMarvisWallets } from '../core/marvis'
 import { listAutoclawAccounts, refreshAllAutoclawWallets } from '../core/autoclaw'
 import { getTokenStatus } from '../core/tokenCheckin'
-import { getAutoCheckinEnabled, setAutoCheckinEnabled, readLastCheckinRun, checkinRunIsToday } from '../core/checkinRun'
+import { getAutoCheckinEnabled, setAutoCheckinEnabled, readLastCheckinRun, checkinRunIsToday, runAllCheckins } from '../core/checkinRun'
 import {
   POINTS_JOBS, POINTS_AUTO_EVENT, readPointsSettings, savePointsSettings, readPointsLedger,
   runPointsJob, togglePointsJobSettings, type PointsJob, type PointsAutoSettings,
@@ -84,6 +84,7 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
   onOpenPool: () => void
 }) {
   const [selected, setSelected] = useState<string | null>(null)
+  const [selectedAccount, setSelectedAccount] = useState<string | null>(null)
   const [settings, setSettings] = useState<PointsAutoSettings>(() => readPointsSettings())
   const [ledger, setLedger] = useState(() => readPointsLedger())
   const [running, setRunning] = useState<string | null>(null)
@@ -199,11 +200,42 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
 
   if (!selected) {
     return (
-      <ToolShell wide title="积分自动化" desc="只管赚积分：各渠道领分动作与开关一处管理。App 开着时按时点自动跑，睡过时点醒来补跑。" onBack={onBack}>
+      <ToolShell wide title="积分自动化" desc="" onBack={onBack}>
+        {(() => {
+          const last = readLastCheckinRun()
+          const today = checkinRunIsToday(last) ? (last?.items ?? []) : []
+          const failed = today.filter(i => i.outcome === 'error').length
+          const pending = CHECKIN_PLATFORMS.filter(pl => getPlatformEnabled(pl.id) && accountCountOf(pl.id) > 0 && !today.some(i => i.label.startsWith(pl.name))).length
+          const byUnit = new Map<string, number>()
+          byUnit.set('WorkBuddy 积分', ledger.todayPoints)
+          for (const i of today) {
+            const pl = CHECKIN_PLATFORMS.find(x => i.label.startsWith(x.name))
+            const m = i.message.match(/\+([\d.]+)/)
+            if (pl && m) byUnit.set(`${pl.name} ${pl.unit}`, (byUnit.get(`${pl.name} ${pl.unit}`) ?? 0) + Number(m[1]))
+          }
+          return (
+            <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', border: '1px solid var(--border)', borderRadius: 14, padding: '10px 14px', marginBottom: 16, fontSize: 13 }}>
+              <span>今日收益 <b>{[...byUnit.entries()].filter(([, v]) => v > 0).map(([k, v]) => `${k} +${Math.round(v)}`).join(' · ') || '—'}</b></span>
+              <span>待运行 <b>{pending}</b></span>
+              <span>失败 <b>{failed}</b></span>
+              <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                <input type="checkbox" checked={getAutoCheckinEnabled()} onChange={e => { setAutoCheckinEnabled(e.target.checked); setNonce(n => n + 1) }} />
+                全局自动签到
+              </label>
+              <button className="btn sm primary" disabled={running !== null} onClick={() => {
+                setRunning('all')
+                void runAllCheckins(sessionPwd || undefined)
+                  .then(r => notify(`签到完成：${r.items.filter(i => i.outcome !== 'error').length}/${r.items.length} 成功`))
+                  .catch(e => notify(e instanceof Error ? e.message : '运行失败'))
+                  .finally(() => { setRunning(null); setLedger(readPointsLedger()); setNonce(n => n + 1) })
+              }}>{running === 'all' ? '运行中…' : '立即运行全部'}</button>
+            </div>
+          )
+        })()}
         {(['国内', '国外'] as const).map(region => (
           <div key={region} style={{ marginBottom: 18 }}>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10 }}>{region}</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: 12 }}>
               {cards.filter(c => c.region === region).map(c => (
                 <button key={c.id} type="button" style={cardStyle} onClick={() => setSelected(c.id)}>
                   <div style={{ fontSize: 15, fontWeight: 600 }}>{c.name}</div>
@@ -240,12 +272,15 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
           {!accountsLoading && accounts.length === 0 && (
             <div style={subText}>{card?.kind === 'status' ? card.statusText : '还没有账号'}</div>
           )}
-          {accounts.map(a => (
-            <div key={a.label} style={rowStyle}>
-              <span style={{ fontSize: 13 }}>{a.label}</span>
-              <span style={{ ...subText, textAlign: 'right' }}>{a.detail}</span>
-            </div>
+          {selectedAccount && <button className="btn sm" style={{ marginBottom: 8 }} onClick={() => setSelectedAccount(null)}>← 返回账号列表</button>}
+          <div style={{ display: 'grid', gap: 8 }}>
+          {accounts.filter(a => !selectedAccount || a.label === selectedAccount).map(a => (
+            <button key={a.label} type="button" onClick={() => setSelectedAccount(a.label)} style={{ ...cardStyle, padding: 12 }}>
+              <div style={{ fontSize: 13, fontWeight: 700 }}>{a.label}</div>
+              <div style={{ ...subText, marginTop: 4 }}>{a.detail}</div>
+            </button>
           ))}
+          </div>
           {card?.kind !== 'status' && (
             <button className="btn sm" style={{ marginTop: 10 }} onClick={isWb ? onOpenPool : () => document.getElementById('points-checkin-embed')?.scrollIntoView({ behavior: 'smooth' })}>
               <Plus size={13} /> 添加账号

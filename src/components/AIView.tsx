@@ -26,7 +26,7 @@ import {
 } from '../core/aiIdentity'
 import { VoiceCall } from './VoiceCall'
 import {
-  CATEGORY_META, MODEL_CATEGORIES, categoryForModel, isVoiceConfigAccount, type ModelCategory,
+  CATEGORY_META, MODEL_BUCKETS, bucketOfOption, bucketOfSavedCategory, bucketTagOf, categoryForModel, type ModelBucket, isVoiceConfigAccount, type ModelCategory,
 } from '../core/modelCategories'
 import { detectModelCapability, capabilityChatCapable } from '../core/modelCapability'
 import { inferbaseGate } from '../core/inferbase'
@@ -66,7 +66,7 @@ import { collectMcpTools, loadToolCallingEnabled, runToolChatLoop } from '../cor
 import { buildSearchContextCached, loadWebSearchEnabled, saveWebSearchEnabled } from '../core/webSearch'
 import type { Account, PromptTemplate, AiToolbarPrefs } from '../core/types'
 import { mergeToolbarOrder } from '../core/types'
-import { LOCAL_SERVICE_CHANGED_EVENT, isAccountServiceEnabled, shouldShowLocalCategory } from '../core/localServicesSettings'
+import { LOCAL_SERVICE_CHANGED_EVENT, isAccountServiceEnabled } from '../core/localServicesSettings'
 import { decryptSecret, getBiometricPassword, verifyVault } from '../core/crypto'
 import { tryKeychainAutoUnlock, keepUnlockedEnabled, keychainStoreMasterPassword } from '../core/persistentUnlock'
 import { getAiSessionPassword, setAiSessionPassword } from '../core/aiSessionCredential'
@@ -133,7 +133,7 @@ function welcomeText(userNick?: string): string {
  * 免费模型排第一，其余顺序同 MODEL_CATEGORIES（规范九类 − 语音（配置）型 +
  * 本地型 + 免费模型；本地服务维持「开关即权威」，关着时本地型隐藏、本地模型
  * 按功能归类出现在第三段，不单独进类型选择逻辑之外） */
-const AI_CATEGORIES: ModelCategory[] = ['免费模型', ...MODEL_CATEGORIES.filter(c => c !== '免费模型')]
+const AI_CATEGORIES: ModelBucket[] = [...MODEL_BUCKETS]
 
 /** 听写文本并入已有输入：中文直接相连，英文单词间补空格，标点后不加空格 */
 function joinDictation(base: string, text: string): string {
@@ -345,9 +345,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
   const [freeAddableOpen, setFreeAddableOpen] = useState(false)
   const [suggestIdx, setSuggestIdx] = useState(0)
   const [reasoningMenuOpen, setReasoningMenuOpen] = useState(false)
-  const [category, setCategory] = useState<ModelCategory>(() =>
-    (savedSel?.category && (AI_CATEGORIES as string[]).includes(savedSel.category)
-      ? (savedSel.category as ModelCategory) : '免费模型'))
+  const [category, setCategory] = useState<ModelBucket>(() => bucketOfSavedCategory(savedSel?.category))
   // 平台上下文（分组键，见 modelCascade）；v0.1.541 起三段选择器收进悬浮弹窗，
   // 展开态统一由 modelOpen 表示（弹窗开/关），不再有各段独立的 open 状态
   const [platformKey, setPlatformKey] = useState(() => savedSel?.platformKey ?? '')
@@ -850,7 +848,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     }))
   }, [modelOpen])
   const allOptions = useMemo(() => [...upstreamOptions, ...apisFreeOptions, ...wbPoolOptions, ...marvisOptions, ...autoclawOptions, ...doubaoOptions, ...freeOwnOptions, ...ownOptions, ...localOptions], [upstreamOptions, apisFreeOptions, wbPoolOptions, freeOwnOptions, ownOptions, localOptions, marvisOptions, autoclawOptions, doubaoOptions])
-  const visibleOptions = useMemo(() => allOptions.filter(o => o.category === category), [category, allOptions])
+  const visibleOptions = useMemo(() => allOptions.filter(o => bucketOfOption(o) === category), [category, allOptions])
   const selectedOption = allOptions.find(o => o.key === model) ?? null
   // 三段选择器（v0.1.496）：当前分类的选项按平台分组（第二段的数据来源，纯视图分组）
   const platformGroups = useMemo(() => groupOptionsByPlatform(visibleOptions), [visibleOptions])
@@ -1217,7 +1215,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     if (t.accountId) {
       const o = allOptionsRef.current.find(x => x.account?.id === t.accountId)
       if (o) {
-        setCategory(o.category); setModel(o.key); saveModel(o.key)
+        setCategory(bucketOfOption(o)); setModel(o.key); saveModel(o.key)
         const eid = t.id.slice(`own:${t.accountId}:`.length)
         setEngineId(eid)
         engineOwnerRef.current = t.accountId
@@ -1227,7 +1225,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     }
     const o = allOptionsRef.current.find(x => x.key === t.id)
     if (!o) return
-    setCategory(o.category)
+    setCategory(bucketOfOption(o))
     if (o.free) selectFreeModel(o)
     else { setModel(o.key); saveModel(o.key); if (o.wbpool) setPoolModelPref(o.wbpool) }
   }
@@ -1331,7 +1329,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     if (!currentAccount) return { engines: [] as Engine[], source: 'builtin' as EngineListSource }
     // v0.1.602：OpenRouter 免费分类用公开清单实时筛出的零价模型（调用走账户 Key）；
     // 其他分类仍走账户目录/预置，付费模型不被零价清单覆盖
-    if (category === '免费模型' && currentAccount.providerId === 'openrouter' && freeCatalog?.openRouterModels.length) {
+    if ((category === '免费型' || category === '账号池') && currentAccount.providerId === 'openrouter' && freeCatalog?.openRouterModels.length) {
       return { engines: freeCatalog.openRouterModels.map(m => ({ id: m.id, name: m.name, multiplier: 0 }) as Engine), source: 'remote' as EngineListSource }
     }
     // v0.1.541：手动添加模型合入——缓存路径已由 accountModelsOf 合并；实时拉取
@@ -1380,7 +1378,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         notify(t('之前选中的云端模型已下线，已为你改选当前分类的可用模型'))
       }
       setModel('')
-      if (!AI_CATEGORIES.includes(category)) setCategory('免费模型')
+      if (!AI_CATEGORIES.includes(category)) setCategory('免费型')
       return
     }
     if (model || allOptions.length === 0) return
@@ -1395,22 +1393,11 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
       setModel(savedMigrated); return
     }
     // 默认从当前分类选；当前分类为空则切到第一个有模型的分类
-    const inCategory = allOptions.filter(o => o.category === category)
+    const inCategory = allOptions.filter(o => bucketOfOption(o) === category)
     if (inCategory.length) { setModel(inCategory[0].key); return }
-    const firstCat = AI_CATEGORIES.find(c => allOptions.some(o => o.category === c))
-    if (firstCat) { setCategory(firstCat); setModel(allOptions.find(o => o.category === firstCat)!.key) }
+    const firstCat = AI_CATEGORIES.find(c => allOptions.some(o => bucketOfOption(o) === c))
+    if (firstCat) { setCategory(firstCat); setModel(allOptions.find(o => bucketOfOption(o) === firstCat)!.key) }
   }, [allOptions, model, category])
-
-  // 本地服务被全部关闭时，若当前停在「本地型」则自动切到有模型的分类，避免停留在隐藏分类的空列表
-  useEffect(() => {
-    if (category === '本地型' && !shouldShowLocalCategory(settings)) {
-      const firstCat = AI_CATEGORIES.find(c => c !== '本地型' && allOptions.some(o => o.category === c))
-      if (firstCat) {
-        setCategory(firstCat)
-        setModel(allOptions.find(o => o.category === firstCat)?.key ?? '')
-      }
-    }
-  }, [settings, category, allOptions])
 
   // 选中自有账户后：用其 Key 动态拉取真实可用引擎（/v1/models）；失败回退内置目录
   useEffect(() => {
@@ -2446,37 +2433,28 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
   // 当前分类下已选不在列时才顺带选中首项，与旧下拉口径一致）
   const categoryChips = (
     <>
-      {AI_CATEGORIES.filter(c => {
-        // 本地服务全关时隐藏「本地型」分类；开启任一服务则显示
-        if (c === '本地型' && !shouldShowLocalCategory(settings)) return false
-        return true
-      }).map(c => (
+      {AI_CATEGORIES.map(c => (
         <button key={c} className={`ai-pop-cat ${c === category ? 'active' : ''}`}
           onClick={() => {
             setCategory(c)
-            const list = allOptions.filter(o => o.category === c)
+            const list = allOptions.filter(o => bucketOfOption(o) === c)
             if (list.length && !list.some(o => o.key === model)) { setModel(list[0].key); saveModel(list[0].key) }
           }}>
-          <span>{CATEGORY_META[c].icon} {t(c)}</span>
+          <span>{t(c)}</span>
         </button>
       ))}
     </>
   )
   // 632 手机选择模型分类：只七项（免费/通用/文字/视图/生图/视频/外接），
   // 嵌入/重排序/本地不在此面板显示；两行等宽网格（4+3），桌面弹窗不变
-  const PHONE_CATS: Array<{ cat: ModelCategory; label: string }> = [
-    { cat: '免费模型', label: '免费' }, { cat: '通用型', label: '通用' },
-    { cat: '文本（文字）型', label: '文字' }, { cat: '文本（视图）型', label: '视图' },
-    { cat: '生图型', label: '生图' }, { cat: '视频型', label: '视频' },
-    { cat: '外接型', label: '外接' },
-  ]
+  const PHONE_CATS: Array<{ cat: ModelBucket; label: string }> = MODEL_BUCKETS.map(c => ({ cat: c, label: c }))
   const phoneCategoryChips = (
     <>
       {PHONE_CATS.map(({ cat: c, label }) => (
         <button key={c} className={`ai-pop-cat ${c === category ? 'active' : ''}`}
           onClick={() => {
             setCategory(c)
-            const list = allOptions.filter(o => o.category === c)
+            const list = allOptions.filter(o => bucketOfOption(o) === c)
             if (list.length && !list.some(o => o.key === model)) { setModel(list[0].key); saveModel(list[0].key) }
           }}>
           <span>{t(label)}</span>
@@ -2561,8 +2539,8 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
   // 自有账户平台顺带选中该账户，与旧下拉口径一致）
   // v0.1.602：免费分类平台列分国内/国外两段 + 可添加入口 + 清单状态
   const freeAddedProviderIds = useMemo(() => new Set(accounts.filter(a => a.encryptedKey).map(a => a.providerId)), [accounts])
-  const freeAddable = category === '免费模型' ? addableFreePlatforms(freeAddedProviderIds).filter(a => a.region === 'foreign') : []
-  const freeCatalogNote = category === '免费模型' ? (
+  const freeAddable = (category === '免费型' || category === '账号池') ? addableFreePlatforms(freeAddedProviderIds).filter(a => a.region === 'foreign') : []
+  const freeCatalogNote = (category === '免费型' || category === '账号池') ? (
     <div className="ai-free-catalog-note">
       <div>
         <button className="btn sm" onClick={() => { retryUpstream(); void loadWbPoolModels() }}>{t('刷新清单')}</button>
@@ -2682,7 +2660,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
       searchText: e => `${e.name} ${e.id}`,
       // v0.1.602：免费分类下账户模型列只留免费口径（免费命名/倍率0/MoMA自营试用），
       // 付费模型不混入；MoMA 只免费通道偏好与之叠加取交集
-      poolFilter: category === '免费模型' && currentAccount
+      poolFilter: (category === '免费型' || category === '账号池') && currentAccount
         ? (e => freeKindOfAccountModel(currentAccount.providerId, e.id, e.multiplier) !== null && (!isMomaAccount || !momaFreeOnly || isMomaSelfOperated(e.id)))
         : (isMomaAccount && momaFreeOnly ? (e => isMomaSelfOperated(e.id)) : null),
     })
@@ -2709,7 +2687,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
   // ---- v0.1.520：下拉「点击未测即测」执行侧 ----
   // 选中先行（行 onClick 已完成选中），这里只管发不发测：决策走 decideClickProbe 纯函数，
   // 执行走探测中心既有单测通道 probeOneTarget，结果回填同一份存储（菜单/面板同源）。
-  const probeGroupOf = (c: ModelCategory): ProbeGroup => (c === '免费模型' ? 'free' : c === '通用型' ? 'general' : 'chat')
+  const probeGroupOf = (c: ModelBucket): ProbeGroup => (c === '免费型' || c === '账号池' ? 'free' : c === '通用型' ? 'general' : 'chat')
   const targetForEngine = (e: (typeof engines)[number]): ProbeTarget => {
     const acct = currentAccount!
     const id = `own:${acct.id}:${e.id}`
@@ -2793,7 +2771,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         pickEngine(e.id, e.name); closePop(); setClickProbeNotice(null); notify(t('已选引擎：{name}', { name: e.name }))
         maybeClickProbe(targetForEngine(e), isMomaAccount && !isMomaSelfOperated(e.id), engines.map(x => targetForEngine(x)))
       }}>
-      <span className="ai-model-name">{e.name}{category === '免费模型' && currentAccount && freeKindOfAccountModel(currentAccount.providerId, e.id, e.multiplier)
+      <span className="ai-model-name">{e.name}{(category === '免费型' || category === '账号池') && currentAccount && freeKindOfAccountModel(currentAccount.providerId, e.id, e.multiplier)
         ? <span className="ai-model-tag">{t(FREE_KIND_LABEL[freeKindOfAccountModel(currentAccount.providerId, e.id, e.multiplier)!])}</span>
         : (isFreeModelName(e.id) || isFreeModelName(e.name)) && <span className="ai-model-tag">{t('免费')}</span>}{pinned && <span className="ai-model-tag">{pinnedEngineOutsidePool ? t('已选 · 合作模型（可能按量付费）') : t('已选')}</span>}</span>{probeDot(`own:${currentAccount?.id}:${e.id}`)}
     </button>
@@ -2806,7 +2784,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
         setClickProbeNotice(null)
         maybeClickProbe(targetForOption(o), false)
       }}>
-      <span className="ai-model-name">{modelNameOf(o)}{o.freeKind ? <span className="ai-model-tag">{t(FREE_KIND_LABEL[o.freeKind])}</span> : optionIsFree(o) && <span className="ai-model-tag">{t('免费')}</span>}{pinned && <span className="ai-model-tag">{t('已选')}</span>}</span>{probeDot(o.key)}
+      {bucketTagOf(o) && <span className="ai-model-tag">{bucketTagOf(o)}</span>}<span className="ai-model-name">{modelNameOf(o)}{o.freeKind ? <span className="ai-model-tag">{t(FREE_KIND_LABEL[o.freeKind])}</span> : optionIsFree(o) && <span className="ai-model-tag">{t('免费')}</span>}{pinned && <span className="ai-model-tag">{t('已选')}</span>}</span>{probeDot(o.key)}
     </button>
   )
   // v0.1.531：横向类型标签面板的展开组计算——非搜索时只展开当前标签一组
@@ -2833,11 +2811,11 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
       {/* v0.1.448：433 的「免费路线切换」模式块已摘除——模式切换全 App 只保留右上角「···」菜单一处（v0.1.439），这里回归纯选择列表 */}
       {/* v0.1.454：APIsFreeLLM 兜底通道控制块（开关/测活/剩余量/详情）也已摘除——通道控制全 App 只留工坊 RouteSelect 一处；通道开启且测通时 free-ai 仍作为普通模型条目出现在这里（apisFreeOptions） */}
       {/* v0.1.504：菜单顶部「一键检测」卡已删除——检测移入功能图标栏的探测中心（全局一份结果），菜单回归纯选择列表 */}
-      {category === '免费模型' && upstreamFreeOn && upstreamErr && <div className="ai-model-empty">{t('免费模型清单没拉到（网络或上游问题），自动重试后仍失败。')}<button className="btn sm" style={{ marginLeft: 8 }} onClick={() => retryUpstream()}>{t('重试')}</button></div>}
+      {(category === '免费型' || category === '账号池') && upstreamFreeOn && upstreamErr && <div className="ai-model-empty">{t('免费模型清单没拉到（网络或上游问题），自动重试后仍失败。')}<button className="btn sm" style={{ marginLeft: 8 }} onClick={() => retryUpstream()}>{t('重试')}</button></div>}
       {!currentPlatform && modelEmptyState}
       {currentPlatform && platformIsAccount && <>
         {loadingEngines && <div className="ai-model-empty">{t('正在获取实时引擎…')}</div>}
-        {!loadingEngines && engines.length === 0 && <div className="ai-model-empty">{category === '免费模型' ? t('该账户目录里暂未识别到免费模型（免费额度以平台控制台为准）') : t('该平台暂无内置引擎目录')}</div>}
+        {!loadingEngines && engines.length === 0 && <div className="ai-model-empty">{(category === '免费型' || category === '账号池') ? t('该账户目录里暂未识别到免费模型（免费额度以平台控制台为准）') : t('该平台暂无内置引擎目录')}</div>}
         {pinnedEngine && engineRowBtn(pinnedEngine, true)}
         {/* v0.1.531：类型横向标签条（非搜索时）——每个类型都露头带计数，点标签只展开那一类 */}
         {!phoneShell && !menuSearching && engineGroups.length > 0 && fnTabStrip(engineGroups, engineActiveFn)}
@@ -2932,7 +2910,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
   }, [allOptions, ownOptions])
   const suggestList = popSearchOpen ? suggestModels(suggestIndex, modelQuery) : []
   const pickSuggest = (e: SuggestEntry) => {
-    setCategory(e.category as ModelCategory)
+    setCategory(bucketOfOption({ key: e.optionKey, category: e.category }))
     setPlatformKey(e.platformKey)
     setModelQuery(''); setPopSearchOpen(false); setSuggestIdx(0)
     const opt = allOptions.find(o => o.key === e.optionKey)
@@ -2984,13 +2962,13 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     <button key={g.platformKey} className={`ai-pop-cat ai-plat-cap ${g.platformKey === platformKey ? 'active' : ''}`}
       onClick={() => { setPlatformKey(g.platformKey); const first = g.options[0]; if (first?.account) { setModel(first.key); saveModel(first.key) } }}>
       <span>{g.platformName}</span>
-      {category === '免费模型' && g.options[0]?.freeKind && <span className="ai-model-tag">{t(FREE_KIND_LABEL[g.options[0].freeKind])}</span>}
+      {(category === '免费型' || category === '账号池') && g.options[0]?.freeKind && <span className="ai-model-tag">{t(FREE_KIND_LABEL[g.options[0].freeKind])}</span>}
       {g.options[0]?.account && !isAccountEnabled(g.options[0].account) && <span className="off-badge">{t('已停用')}</span>}
     </button>
   )
   const platformCapsules = searchQ && visiblePlatformGroups.length === 0 ? (
     <div className="ai-model-pop-plats-row"><span className="ai-model-empty">{t('没有匹配的模型')}</span></div>
-  ) : category === '免费模型' ? (
+  ) : (category === '免费型' || category === '账号池') ? (
     <div className="ai-model-pop-plats-rows">
       {groupByRegion(visiblePlatformGroups, g => g.options[0]?.region ?? 'foreign').map(rg => (
         <div key={`caps-${rg.region}`} className="ai-model-pop-plats-row">
@@ -3077,13 +3055,13 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
   }
   const platformListSheet = (
     <>
-      {platformGroups.length === 0 && category !== '免费模型' && modelEmptyState}
-      {(category === '免费模型'
+      {platformGroups.length === 0 && category !== '免费型' && category !== '账号池' && modelEmptyState}
+      {((category === '免费型' || category === '账号池')
         ? groupByRegion(visiblePlatformGroups, g => g.options[0]?.region ?? 'foreign')
         : [{ region: 'foreign' as FreeRegion, label: '', items: visiblePlatformGroups }]
       ).map(rg => (
         <div key={`sheet-region-${rg.region}`}>
-          {category === '免费模型' && <div className="ai-model-group-head"><span>{t(rg.label)}</span><span className="ai-model-group-count">{rg.items.length}</span></div>}
+          {(category === '免费型' || category === '账号池') && <div className="ai-model-group-head"><span>{t(rg.label)}</span><span className="ai-model-group-count">{rg.items.length}</span></div>}
           {rg.items.map(g => {
             const ms = platformBestMs(g)
             return (
@@ -3094,7 +3072,7 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
                   if (first?.account) { setModel(first.key); saveModel(first.key) }
                 }}>
                 <span className="ai-plat-name">{g.platformName}</span>
-                {category === '免费模型' && g.options[0]?.freeKind && <span className="ai-model-tag">{t(FREE_KIND_LABEL[g.options[0].freeKind])}</span>}
+                {(category === '免费型' || category === '账号池') && g.options[0]?.freeKind && <span className="ai-model-tag">{t(FREE_KIND_LABEL[g.options[0].freeKind])}</span>}
                 {g.options[0]?.account && !isAccountEnabled(g.options[0].account) && <span className="off-badge">{t('已停用')}</span>}
                 {ms !== null && <span className="ai-plat-ms">{ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`}</span>}
               </button>

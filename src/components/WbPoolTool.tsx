@@ -270,7 +270,7 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
               {st.lastError && <div style={{ fontSize: 12, color: 'var(--danger, #d33)', marginTop: 3 }}>最近错误：{st.lastError}</div>}
               {selectedId === m.id && (
                 <div style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 10 }} onClick={e => e.stopPropagation()}>
-                  <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>积分自动化</div>
+                  <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>赚积分 · 积分自动化</div>
                   <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
                     {POINTS_JOBS.map(j => (
                       <label key={j.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>

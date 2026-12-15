@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { getPlatformEnabled, setPlatformEnabled } from '../core/checkinPlatforms'
+import { getAutoCheckinEnabled, setAutoCheckinEnabled } from '../core/checkinRun'
 import {
   listDoubaoAccounts, loginDoubao, refreshDoubaoQuota, refreshAllDoubaoQuotas,
   removeDoubaoAccount, doubaoLoginSupported,
@@ -53,6 +55,15 @@ export function DoubaoPoolPanel({ notify }: { notify: (msg: string) => void }) {
                 : <span style={{ color: 'var(--text-3)' }}>额度未查询</span>}
             </div>
             {a.error && <div style={{ fontSize: 12, color: '#dc2626', marginTop: 6 }}>{a.error}</div>}
+            {selectedId === a.id && (
+              <div style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 10 }} onClick={e => e.stopPropagation()}>
+                <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>赚积分 · 每日签到</div>
+                <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>
+                  <input type="checkbox" checked={getPlatformEnabled('doubao') && getAutoCheckinEnabled()} onChange={e => { setPlatformEnabled('doubao', e.target.checked); setAutoCheckinEnabled(e.target.checked); bump() }} />
+                  每日签到
+                </label>
+              </div>
+            )}
           </div>
         ))}
       </div>

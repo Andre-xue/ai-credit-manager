@@ -12,6 +12,9 @@ import { AutoclawPoolPanel } from './AutoclawPoolPanel'
 import { listAutoclawAccounts } from '../core/autoclaw'
 import { DoubaoPoolPanel } from './DoubaoPoolPanel'
 import { listDoubaoAccounts } from '../core/doubaoPool'
+import { CheckinTool } from './CheckinTool'
+import { listTokenMeta } from '../core/tokenPool'
+import { platformMeta, type CheckinPlatformId } from '../core/checkinPlatforms'
 
 /**
  * AI 账户池（v0.1.615 卡片式）：国内/国外分组、横向排列卡片，卡带
@@ -24,7 +27,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
   onBack: () => void
   onOpenAgents: () => void
 }) {
-  const [view, setView] = useState<'home' | 'wbpool' | 'marvis' | 'autoclaw' | 'doubao' | 'kimi' | 'qwen' | 'antigravity' | 'codex'>('home')
+  const [view, setView] = useState<string>('home')
   const [globalStrategy, setGlobalStrategy] = useState<PoolStrategy>(loadPoolStrategy)
   const [, setNonce] = useState(0)
   const strategyLabel = (platform: string) => {
@@ -97,6 +100,14 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
     )
   }
 
+  if (view.startsWith('checkin:')) {
+    const pid = view.slice(8) as CheckinPlatformId
+    return (
+      <ToolShell wide title={platformMeta(pid).name} desc="" onBack={() => setView('home')}>
+        <CheckinTool sessionPwd={sessionPwd} onUnlock={onUnlock} notify={notify} onOpenPool={() => setView('wbpool')} onlyPlatform={pid} />
+      </ToolShell>
+    )
+  }
   if (view === 'antigravity' || view === 'codex' || view === 'kimi' || view === 'qwen') {
     const name = view === 'antigravity' ? 'Antigravity' : view === 'codex' ? 'Codex' : view === 'kimi' ? 'Kimi Code' : 'Qwen Code'
     const quotaText = view === 'kimi' ? 'Plus 周额度，官方未开放查询，以 Kimi 内显示为准'
@@ -163,12 +174,17 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
         (() => { const ac = listAutoclawAccounts(); const total = ac.reduce((a, m) => a + (m.wallet?.total ?? 0), 0); const known = ac.some(m => m.wallet); return card('AutoClaw', [['账号', String(ac.length)], ['合计积分', known ? Math.round(total).toLocaleString() : '—'], ['当前使用', ac.find(a => !a.needsRelogin && (a.cooldownUntil ?? 0) <= Date.now())?.label ?? '—'], ['策略', strategyLabel('autoclaw')]], ac.length ? '已接入' : '未添加', ac.length > 0, () => setView('autoclaw')) })(),
         (() => { const mv = listMarvisAccounts(); const avail = mv.reduce((a, m) => a + (m.wallet?.avail ?? 0), 0); const known = mv.some(m => m.wallet); return card('Marvis', [['账号', String(mv.length)], ['合计可用', known ? (avail >= 10000 ? `${(avail / 10000).toFixed(1)}万` : String(Math.round(avail))) : '—'], ['当前使用', mv.find(a => !a.needsRelogin && (a.cooldownUntil ?? 0) <= Date.now())?.label ?? '—'], ['策略', strategyLabel('marvis')]], mv.length ? '已接入' : '未添加', mv.length > 0, () => setView('marvis')) })(),
         (() => { const db = listDoubaoAccounts(); return card('豆包', [['账号', String(db.length)], ['额度', db.some(a => a.quota) ? '已查询' : '—'], ['当前使用', db[0]?.label ?? '—'], ['策略', strategyLabel('doubao')]], db.length ? '已接入' : '未添加', db.length > 0, () => setView('doubao')) })(),
+        ...(['teleagent', 'lingxi', 'dumate', 'xiaohuanxiong', 'qoder-cn', 'minimax'] as CheckinPlatformId[]).map(pid => {
+          const n = listTokenMeta(pid).length
+          return card(platformMeta(pid).name, [['账号', String(n)], ['签到', '每日签到']], n ? '已接入' : '未添加', n > 0, () => setView(`checkin:${pid}`))
+        }),
         card('Kimi Code', [['账号', '自身登录'], ['额度', 'Plus 周额度']], '工作台派活', true, () => setView('kimi')),
         card('Qwen Code', [['账号', '自身登录'], ['额度', '订阅为准']], '工作台派活', true, () => setView('qwen')),
       ])}
       {row('国外', [
         card('Antigravity', [['账号', '自身登录'], ['额度', '官方为准']], '账号登录', true, () => setView('antigravity')),
         card('Codex', [['账号', '自身登录'], ['额度', '官方为准']], '账号登录', true, () => setView('codex')),
+        (() => { const n = listTokenMeta('qoder-intl').length; return card(platformMeta('qoder-intl').name, [['账号', String(n)], ['签到', '每日签到']], n ? '已接入' : '未添加', n > 0, () => setView('checkin:qoder-intl')) })(),
         card('Zen / Kilo 免费车道', [['账号', '免 Key'], ['状态', '免费链']], '已接入', true,
           () => notify('免费车道在 AI 助手免费分类里选用，断路器状态在账户池管理页查看')),
       ])}
