@@ -88,7 +88,9 @@ function TokenPlatformSection({ id, sessionPwd, notify, onMetaChange }: { id: Ch
   const [labelInput, setLabelInput] = useState('')
   const [secretInput, setSecretInput] = useState('')
 
+  const refreshGen = useRef(0)
   const refresh = useCallback(async () => {
+    const gen = ++refreshGen.current
     const metas = listTokenMeta(id)
     setBusy('status')
     const out: TokenRow[] = []
@@ -98,6 +100,8 @@ function TokenPlatformSection({ id, sessionPwd, notify, onMetaChange }: { id: Ch
       const st = await getTokenStatus(id, secret)
       out.push({ meta: m, status: st.state === 'unknown' ? null : st, error: st.state === 'unknown' ? st.message : undefined })
     }
+    // 648：旧刷新（登录窗关闭触发的 focus 刷新用旧凭据）不得覆盖新结果
+    if (gen !== refreshGen.current) return
     setRows(out)
     setBusy('')
   }, [id, sessionPwd])
@@ -178,7 +182,13 @@ function TokenPlatformSection({ id, sessionPwd, notify, onMetaChange }: { id: Ch
       setAdding(false); setLabelInput('')
       notify(r.updated ? t('已更新「{label}」的登录凭据', { label: r.meta.label }) : t('已添加{platform}账号：{label}', { platform: meta.name, label: r.meta.label }))
       onMetaChange?.()
-      void refresh()
+      // 648：抓取成功立刻用验证结果更新该账号卡，再 await 全量刷新，不等手动刷新
+      setRows(prev => {
+        const row: TokenRow = { meta: r.meta, status: st.state === 'unknown' ? null : st, error: st.state === 'unknown' ? st.message : undefined }
+        return prev.some(x => x.meta.id === r.meta.id) ? prev.map(x => x.meta.id === r.meta.id ? row : x) : [...prev, row]
+      })
+      setOpen(true)
+      await refresh()
     } catch (e) { notify(e instanceof Error ? e.message : t('登录获取失败，请重试')) }
     setBusy('')
   }
@@ -228,14 +238,14 @@ function TokenPlatformSection({ id, sessionPwd, notify, onMetaChange }: { id: Ch
         )}
 
         {showList && rows.length > 0 && (
-          <div style={{ marginTop: 6 }}>
+          <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 12 }}>
             {rows.map(r => (
-              <div key={r.meta.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 2px', borderTop: '1px solid var(--border)' }}>
+              <div key={r.meta.id} style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 14, border: '1px solid var(--border)', borderRadius: 16, background: 'var(--panel, transparent)' }}>
                 <span style={{ flexShrink: 0, fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'var(--panel-2)', color: r.error ? 'var(--danger, #d33)' : r.status?.state === 'claimable' ? 'var(--accent, #6c5ce7)' : 'var(--text-3)' }}>
                   {r.error ? '异常' : r.status?.state === 'claimable' ? '待签到' : r.status?.state === 'claimed' ? '已签 ✓' : r.status?.state === 'unavailable' ? '不可签' : '…'}
                 </span>
-                <b style={{ fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '30%' }}>{r.meta.label}</b>
-                <span style={{ fontSize: 12, color: r.error ? 'var(--danger, #d33)' : 'var(--text-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <b style={{ fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.meta.label}</b>
+                <span style={{ fontSize: 12.5, color: r.error ? 'var(--danger, #d33)' : 'var(--text-3)' }}>
                   {r.error ? r.error : r.status ? <><Sparkles size={11} style={{ verticalAlign: -1 }} /> {r.status.message}{typeof r.status.balance === 'number' ? ` · 余额 ${Math.round(r.status.balance)}` : ''}</> : '状态加载中…'}
                 </span>
                 {r.status?.state === 'claimable' && (

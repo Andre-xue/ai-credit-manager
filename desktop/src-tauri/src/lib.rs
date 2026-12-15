@@ -406,7 +406,14 @@ async fn plugin_http(url: String, method: String, headers_json: Option<String>, 
     let status = resp.status().as_u16();
     let mut headers_map = serde_json::Map::new();
     for (k, v) in resp.headers().iter() {
-        if let Ok(s) = v.to_str() { headers_map.insert(k.as_str().to_string(), serde_json::Value::String(s.to_string())); }
+        if let Ok(s) = v.to_str() {
+            // v0.1.648：同名响应头（如多个 Set-Cookie）合并保留，旧版 insert 覆盖
+            // 只剩最后一个，Marvis 换票的 openid/accesstoken 被丢、登录必失败
+            match headers_map.get_mut(k.as_str()) {
+                Some(serde_json::Value::String(prev)) => { prev.push_str(", "); prev.push_str(s); }
+                _ => { headers_map.insert(k.as_str().to_string(), serde_json::Value::String(s.to_string())); }
+            }
+        }
     }
     let text = resp.text().await.map_err(|e| format!("读取响应失败：{}", e))?;
     Ok(serde_json::json!({ "status": status, "body": text, "headers": headers_map }).to_string())
@@ -438,7 +445,14 @@ async fn plugin_http_b64(url: String, method: String, headers_json: Option<Strin
     let status = resp.status().as_u16();
     let mut headers_map = serde_json::Map::new();
     for (k, v) in resp.headers().iter() {
-        if let Ok(s) = v.to_str() { headers_map.insert(k.as_str().to_string(), serde_json::Value::String(s.to_string())); }
+        if let Ok(s) = v.to_str() {
+            // v0.1.648：同名响应头（如多个 Set-Cookie）合并保留，旧版 insert 覆盖
+            // 只剩最后一个，Marvis 换票的 openid/accesstoken 被丢、登录必失败
+            match headers_map.get_mut(k.as_str()) {
+                Some(serde_json::Value::String(prev)) => { prev.push_str(", "); prev.push_str(s); }
+                _ => { headers_map.insert(k.as_str().to_string(), serde_json::Value::String(s.to_string())); }
+            }
+        }
     }
     let bytes = resp.bytes().await.map_err(|e| format!("读取响应失败：{}", e))?;
     use base64::Engine;
@@ -471,7 +485,14 @@ async fn plugin_http_media(url: String, headers_json: Option<String>) -> Result<
     let status = resp.status().as_u16();
     let mut headers_map = serde_json::Map::new();
     for (k, v) in resp.headers().iter() {
-        if let Ok(s) = v.to_str() { headers_map.insert(k.as_str().to_string(), serde_json::Value::String(s.to_string())); }
+        if let Ok(s) = v.to_str() {
+            // v0.1.648：同名响应头（如多个 Set-Cookie）合并保留，旧版 insert 覆盖
+            // 只剩最后一个，Marvis 换票的 openid/accesstoken 被丢、登录必失败
+            match headers_map.get_mut(k.as_str()) {
+                Some(serde_json::Value::String(prev)) => { prev.push_str(", "); prev.push_str(s); }
+                _ => { headers_map.insert(k.as_str().to_string(), serde_json::Value::String(s.to_string())); }
+            }
+        }
     }
     let mut buf: Vec<u8> = Vec::new();
     loop {
@@ -7499,7 +7520,7 @@ struct CheckinLoginCfg {
 
 fn checkin_login_cfg(platform: &str) -> Option<CheckinLoginCfg> {
     Some(match platform {
-        "doubao" => CheckinLoginCfg { title: "豆包登录 · AI 魔方", login_url: "https://www.doubao.com/chat/", cookie_url: "https://www.doubao.com/chat/", cookie_urls: &["https://www.doubao.com/", "https://www.doubao.com/chat/"], storage_keys: &[], mode_whole: true, cookie_names: &[], required_any: &["sessionid", "sessionid_ss", "sid_tt", "sid_guard", "uid_tt", "uid_tt_ss"], allowed_hosts: &["doubao.com", "bytedance.com", "zijieapi.com", "feishu.cn", "larksuite.com", "snssdk.com"] },
+        "doubao" => CheckinLoginCfg { title: "豆包登录 · AI 魔方", login_url: "https://www.doubao.com/chat/", cookie_url: "https://www.doubao.com/chat/", cookie_urls: &["https://www.doubao.com/", "https://www.doubao.com/chat/", "https://doubao.com/", "https://www.doubao.com/passport/", "https://passport.bytedance.com/", "https://www.bytedance.com/", "https://zijieapi.com/"], storage_keys: &[], mode_whole: true, cookie_names: &[], required_any: &["sessionid", "sessionid_ss", "sid_tt", "sid_guard", "uid_tt", "uid_tt_ss"], allowed_hosts: &["doubao.com", "bytedance.com", "zijieapi.com", "feishu.cn", "larksuite.com", "snssdk.com"] },
         "xiaohuanxiong" => CheckinLoginCfg { title: "商汤小浣熊登录 · AI 魔方", login_url: "https://xiaohuanxiong.com/", cookie_url: "https://xiaohuanxiong.com/", cookie_urls: &["https://xiaohuanxiong.com/"], storage_keys: &[], mode_whole: false, cookie_names: &["xhx_token"], required_any: &[], allowed_hosts: &["xiaohuanxiong.com", "sensetime.com"] },
         "teleagent" => CheckinLoginCfg { title: "天翼 AI 登录 · AI 魔方", login_url: "https://agent.teleai.com.cn/meter/teleagent-login/login", cookie_url: "https://agent.teleai.com.cn/teleagent", cookie_urls: &["https://agent.teleai.com.cn/", "https://agent.teleai.com.cn/teleagent", "https://agent.teleai.com.cn/meter/teleagent-login/login"], storage_keys: &["user_token", "sso_token", "console_token"], mode_whole: false, cookie_names: &["operationToken", "operToken", "x-token", "X-Token"], required_any: &[], allowed_hosts: &["teleai.com.cn", "189.cn", "chinatelecom.com.cn"] },
         "lingxi" => CheckinLoginCfg { title: "WPS 灵犀登录 · AI 魔方", login_url: "https://lingxi.wps.cn/", cookie_url: "https://lingxi.wps.cn/", cookie_urls: &["https://lingxi.wps.cn/", "https://www.wps.cn/"], storage_keys: &[], mode_whole: false, cookie_names: &["wps_sid"], required_any: &[], allowed_hosts: &["wps.cn", "wps.com", "kingsoft.com"] },
@@ -7633,7 +7654,7 @@ fn open_checkin_login(app: tauri::AppHandle, platform: String) -> Result<String,
                 return;
             }
             // 落错页（如天翼应用广场）久等无凭据：自动导航回登录入口换票一次
-            if !navigated && tick >= 10 {
+            if platform == "teleagent" && !navigated && tick >= 10 {
                 if let (Ok(cur), Some(login)) = (w.url(), login_parsed.clone()) {
                     if cur.path() != login.path() && !seen_names.is_empty() {
                         navigated = true;

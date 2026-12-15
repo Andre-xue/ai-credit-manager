@@ -280,7 +280,9 @@ export async function exchangeMarvisCode(kind: 'qq' | 'wx', code: string, state:
   const accessToken = cookies.accesstoken ?? cookies.access_token ?? ''
   const refreshToken = cookies.refreshtoken ?? cookies.refresh_token ?? ''
   if (!openid || !accessToken || !refreshToken) {
-    throw new Error(`换取登录凭据失败（HTTP ${res.status}），请重新登录；原文：${res.text.slice(0, 200)}`)
+    const names = Object.keys(cookies).join('、') || '无'
+    const loc = res.headers.location ? `，Location=${res.headers.location.slice(0, 120)}` : ''
+    throw new Error(`换取登录凭据失败（HTTP ${res.status}，已读 Cookie：${names}${loc}），请重新登录；原文：${res.text.slice(0, 200)}`)
   }
   const expireRaw = Number(cookies.access_token_expire_time ?? 0)
   const expiresAt = expireRaw > 1e12 ? expireRaw : expireRaw > 0 ? expireRaw * 1000 : Date.now() + (kind === 'wx' ? 2 * 3600 * 1000 : 30 * 24 * 3600 * 1000)

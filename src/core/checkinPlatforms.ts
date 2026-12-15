@@ -80,7 +80,7 @@ export const CHECKIN_PLATFORMS: CheckinPlatformMeta[] = [
       '兜底：也可浏览器登录 doubao.com 后 F12 复制整行 Cookie，点「添加账号」粘贴。',
       COOKIE_GUIDE_TAIL,
     ],
-    login: { loginUrl: 'https://www.doubao.com/chat/', cookieUrl: 'https://www.doubao.com/chat/', cookieUrls: ['https://www.doubao.com/', 'https://www.doubao.com/chat/'], mode: 'whole', requiredAny: ['sessionid', 'sessionid_ss', 'sid_tt', 'sid_guard', 'uid_tt', 'uid_tt_ss'], allowedHosts: ['doubao.com', 'bytedance.com', 'zijieapi.com', 'feishu.cn', 'larksuite.com', 'snssdk.com'] },
+    login: { loginUrl: 'https://www.doubao.com/chat/', cookieUrl: 'https://www.doubao.com/chat/', cookieUrls: ['https://www.doubao.com/', 'https://www.doubao.com/chat/', 'https://doubao.com/', 'https://www.doubao.com/passport/', 'https://passport.bytedance.com/', 'https://www.bytedance.com/', 'https://zijieapi.com/'], mode: 'whole', requiredAny: ['sessionid', 'sessionid_ss', 'sid_tt', 'sid_guard', 'uid_tt', 'uid_tt_ss'], allowedHosts: ['doubao.com', 'bytedance.com', 'zijieapi.com', 'feishu.cn', 'larksuite.com', 'snssdk.com'] },
   },
   {
     id: 'xiaohuanxiong', name: '商汤小浣熊', regionLabel: '国内', category: 'AI 助手', unit: '积分',
