@@ -218,55 +218,6 @@ export interface CompactPlatformCard {
   onClick: () => void
 }
 
-const PP_CSS = `
-.pp-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 12px}
-.pp-seg{display:inline-flex;background:var(--surface-muted,rgba(120,120,140,.12));border-radius:999px;padding:3px;gap:2px}
-.pp-seg button{border:none;background:transparent;color:inherit;font-size:13px;font-weight:600;padding:6px 14px;border-radius:999px;cursor:pointer;min-height:34px}
-.pp-seg button.on{background:var(--panel,#fff);box-shadow:0 1px 4px rgba(20,20,45,.14)}
-.pp-seg .pp-n{font-size:11px;opacity:.55;margin-left:5px;font-variant-numeric:tabular-nums}
-.pp-meta{font-size:12.5px;color:var(--text-3)}
-.pp-meta b{color:var(--text)}
-.pp-arrows{margin-left:auto;display:inline-flex;gap:6px}
-.pp-arrow{width:34px;height:34px;border-radius:999px;border:1px solid var(--border);background:var(--panel,transparent);color:inherit;display:grid;place-items:center;cursor:pointer}
-.pp-arrow:disabled{opacity:.35;cursor:default}
-.pp-row{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:3px;margin:-3px;scrollbar-width:none}
-.pp-row::-webkit-scrollbar{display:none}
-.pp-row.pp-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible}
-.pp-card{flex:0 0 254px;width:254px;scroll-snap-align:start;text-align:left;border:1px solid var(--border);border-radius:18px;padding:14px 15px 13px;background:var(--panel,transparent);cursor:pointer;color:inherit;display:flex;flex-direction:column;min-width:0}
-.pp-grid .pp-card{flex:none;width:auto;padding:13px 14px 12px}
-.pp-grid .pp-tile{display:none}
-.pp-card.unadded{border-style:dashed;opacity:.82}
-.pp-card.unadded .pp-tile{filter:grayscale(1);opacity:.45}
-.pp-card.unadded .pp-name{color:var(--text-3)}
-.pp-card.unadded .pp-num{color:var(--text-3)}
-.pp-top{display:flex;align-items:center;gap:8px;min-height:32px;min-width:0}
-.pp-tile{width:30px;height:30px;border-radius:9px;flex:0 0 30px;display:grid;place-items:center;font-size:14px;font-weight:700;color:#fff}
-.pp-name{font-size:14.5px;font-weight:650;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pp-badge{font-size:11px;font-weight:600;padding:3px 7px;border-radius:999px;flex:0 0 auto;background:rgba(22,163,74,.14);color:#16a34a}
-.pp-badge.out{background:rgba(120,120,140,.16);color:var(--text-3)}
-.pp-badge.todo{background:rgba(217,119,6,.15);color:#d97706}
-.pp-badge.fail{background:rgba(220,38,38,.13);color:#dc2626}
-.pp-value{display:flex;align-items:baseline;gap:2px 7px;flex-wrap:wrap;margin-top:13px;min-height:30px}
-.pp-num{font-size:23px;font-weight:750;font-variant-numeric:tabular-nums}
-.pp-unit{font-size:12.5px;color:var(--text-3);white-space:nowrap}
-.pp-chip{margin-left:auto;font-size:11.5px;font-weight:600;color:#d97706;background:rgba(217,119,6,.13);padding:3px 9px;border-radius:999px;white-space:nowrap}
-.pp-chip.fail{color:#dc2626;background:rgba(220,38,38,.12)}
-.pp-cmeta{font-size:13px;color:var(--text-3);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pp-cmeta b{color:var(--text);font-weight:600}
-.pp-foot{font-size:13px;margin-top:9px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;gap:7px;min-height:32px}
-.pp-dot{width:7px;height:7px;border-radius:99px;background:var(--accent,#7c3aed);flex:0 0 7px}
-.pp-dot.ok{background:#22c55e}.pp-dot.todo{background:#d97706}.pp-dot.fail{background:#dc2626}
-.pp-dim{color:var(--text-3)}
-.pp-add{font-size:13.5px;font-weight:650;color:var(--accent,#7c3aed)}
-.pp-progress{height:4px;border-radius:99px;background:rgba(120,120,140,.18);margin-top:10px;position:relative;overflow:hidden}
-.pp-progress i{position:absolute;top:0;height:100%;border-radius:99px;background:var(--accent,#7c3aed);transition:left .15s}
-@media (max-width:760px){
-  .pp-card{flex-basis:76%;width:76%}
-  .pp-row.pp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .pp-arrows{display:none}
-  .pp-meta{display:none}
-}
-`
 
 export function PlatformCardSection({ region, onRegion, counts, joinedCount, layout, onLayout, cards }: {
   region: PlatformRegion
@@ -290,7 +241,6 @@ export function PlatformCardSection({ region, onRegion, counts, joinedCount, lay
   const thumbL = scrollState.max > 4 ? (scrollState.left / scrollState.max) * (100 - thumbW) : 0
   return (
     <div>
-      <style>{PP_CSS}</style>
       <div className="pp-head">
         <div className="pp-seg" role="tablist" aria-label="分类">
           <button role="tab" aria-selected={region === 'cn'} className={region === 'cn' ? 'on' : ''} onClick={() => onRegion('cn')}>

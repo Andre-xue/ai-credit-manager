@@ -1,3 +1,4 @@
+import { writePref } from './localStore'
 import { encryptSecret, decryptSecret } from './crypto'
 import { encryptLocalSecret, decryptStoredSecret, isLegacyCipher, migrateCipherValue } from './deviceKey'
 import { TOKEN_PLATFORM_IDS } from './checkinPlatforms'
@@ -23,7 +24,7 @@ function readFile(): TokenFile {
 }
 
 function writeFile(f: TokenFile): void {
-  try { localStorage.setItem(KEY, JSON.stringify(f)) } catch { /* 忽略 */ }
+  try { writePref(KEY, JSON.stringify(f)) } catch { /* 忽略 */ }
 }
 
 export function listTokenMeta(platform: string): TokenAccountMeta[] {

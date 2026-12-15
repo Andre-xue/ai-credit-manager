@@ -1,3 +1,4 @@
+import { writePref } from './localStore'
 import { encryptLocalSecret, decryptStoredSecret, isLegacyCipher, migrateCipherValue } from './deviceKey'
 import {
   hasCheckinCred, loadCheckinCred, clearCheckinCred,
@@ -25,7 +26,7 @@ function readFile(): MmFile {
 }
 
 function writeFile(f: MmFile): void {
-  try { localStorage.setItem(MM_KEY, JSON.stringify(f)) } catch { /* 忽略 */ }
+  try { writePref(MM_KEY, JSON.stringify(f)) } catch { /* 忽略 */ }
 }
 
 export function listMmMeta(): MmAccountMeta[] {

@@ -1,3 +1,4 @@
+import { writePref } from './localStore'
 import { orderAccountsByStrategy, loadPinnedCurrent, loadPoolDefaultModel } from './poolCore'
 import { encryptLocalSecret, decryptStoredSecret } from './deviceKey'
 import { httpCall, parseJson } from './checkin'
@@ -61,7 +62,7 @@ function readFile(): MarvisEntry[] {
   } catch { return [] }
 }
 function writeFile(list: MarvisEntry[]): void {
-  try { localStorage.setItem(KEY, JSON.stringify(list)) } catch { /* 忽略 */ }
+  try { writePref(KEY, JSON.stringify(list)) } catch { /* 忽略 */ }
 }
 
 export function listMarvisAccounts(): MarvisAccountMeta[] {

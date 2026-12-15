@@ -43,6 +43,9 @@ export const PREFS_KEYS = [
   'acm.watch.showAdult.v1', // 18+ 页签显隐（仅本机）
   'acm.freeChain.mode.v1', // 免费路线模式（自动/锁定）
   'acm.lang', // 界面语言（仅本机定版）
+  // v0.1.655 账号池/签到凭据文件层备份：更新重置 localStorage 时恢复，账号不丢
+  'acm.marvispool.v1', 'acm.autoclawpool.v1', 'acm.tokenpool.v1',
+  'acm.mmpool.v1', 'acm.wbpool.v1', 'acm.wbpool.state.v1',
 ] as const
 
 type InvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>

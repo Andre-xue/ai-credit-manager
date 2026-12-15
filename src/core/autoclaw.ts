@@ -1,3 +1,4 @@
+import { writePref } from './localStore'
 import { orderAccountsByStrategy, loadPinnedCurrent, loadPoolDefaultModel } from './poolCore'
 import { encryptLocalSecret, decryptStoredSecret } from './deviceKey'
 import { httpCall, parseJson } from './checkin'
@@ -79,7 +80,7 @@ function readFile(): Entry[] {
   } catch { return [] }
 }
 function writeFile(list: Entry[]): void {
-  try { localStorage.setItem(KEY, JSON.stringify(list)) } catch { /* 忽略 */ }
+  try { writePref(KEY, JSON.stringify(list)) } catch { /* 忽略 */ }
 }
 export function listAutoclawAccounts(): AutoclawAccountMeta[] {
   return readFile().map(({ cipher: _c, ...m }) => m)

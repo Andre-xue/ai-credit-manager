@@ -1,3 +1,4 @@
+import { writePref } from './localStore'
 import { encryptLocalSecret, decryptStoredSecret, isLegacyCipher, migrateCipherValue } from './deviceKey'
 import {
   effectivePoolStrategy, nextRoundRobinCursor, stickyAccountFor, bindStickyAccount,
@@ -54,7 +55,7 @@ function readPoolFile(): PoolFile {
 }
 
 function writePoolFile(f: PoolFile): void {
-  try { localStorage.setItem(POOL_KEY, JSON.stringify(f)) } catch { /* 忽略 */ }
+  try { writePref(POOL_KEY, JSON.stringify(f)) } catch { /* 忽略 */ }
 }
 
 export function listPoolMeta(): PoolAccountMeta[] {
@@ -154,7 +155,7 @@ function readPoolState(): PoolStateMap {
 }
 
 function writePoolState(st: PoolStateMap): void {
-  try { localStorage.setItem(STATE_KEY, JSON.stringify(st)) } catch { /* 忽略 */ }
+  try { writePref(STATE_KEY, JSON.stringify(st)) } catch { /* 忽略 */ }
 }
 
 export function getPoolState(): PoolStateMap { return readPoolState() }
