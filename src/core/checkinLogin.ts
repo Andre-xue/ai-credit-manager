@@ -8,12 +8,29 @@ export interface CapturedCookie { name: string; value: string }
 
 /** 从 cookie 列表按平台配置提取凭据；未登录/缺目标返回 null */
 export function extractCredential(cfg: CheckinLoginConfig, cookies: CapturedCookie[]): string | null {
-  const clean = cookies.filter(c => c.name && c.value)
+  const clean = cookies.filter(c => c.name && c.value && c.name !== 'acm_doc_cookie')
+  // document.cookie 桥接（绕 cookies_for_url 域名/Path 过滤，非 HttpOnly 部分）
+  const docBridge = cookies.find(c => c.name === 'acm_doc_cookie' && c.value)
+  if (docBridge) {
+    let raw = docBridge.value
+    try { raw = decodeURIComponent(raw) } catch { /* 原样 */ }
+    for (const part of raw.split(/;\s*/)) {
+      const i = part.indexOf('=')
+      if (i > 0 && !clean.some(c => c.name === part.slice(0, i).trim())) {
+        clean.push({ name: part.slice(0, i).trim(), value: part.slice(i + 1).trim() })
+      }
+    }
+  }
   if (!clean.length) return null
   if (cfg.mode === 'value') {
     for (const name of cfg.cookieNames ?? []) {
       const hit = clean.find(c => c.name === name)
       if (hit) return hit.value
+    }
+    // localStorage 桥接回传（桌面注入脚本写 acm_ls_capture cookie）
+    const bridge = clean.find(c => c.name === 'acm_ls_capture')
+    if (bridge && cfg.storageKeys?.length) {
+      try { return decodeURIComponent(bridge.value) } catch { return bridge.value }
     }
     return null
   }
@@ -36,7 +53,7 @@ export function checkinLoginSupported(id: CheckinPlatformId): boolean {
 }
 
 interface AcmLoginCapturePlugin {
-  capture(options: { url: string; cookieUrl: string; allowedHosts: string[]; cookieNames: string[]; requiredAny: string[]; mode: string; title: string }): Promise<{ cookie: string }>
+  capture(options: { url: string; cookieUrl: string; cookieUrls: string[]; storageKeys: string[]; allowedHosts: string[]; cookieNames: string[]; requiredAny: string[]; mode: string; title: string }): Promise<{ cookie: string }>
 }
 const AcmLoginCapture = registerPlugin<AcmLoginCapturePlugin>('AcmLoginCapture')
 
@@ -47,7 +64,8 @@ export async function captureCheckinCredential(id: CheckinPlatformId): Promise<s
   if (!cfg) throw new Error(`${meta.name}凭据是个人访问令牌（PAT），没有可抓的登录 Cookie，请按使用说明生成后粘贴`)
   if (isNativeApp()) {
     const r = await AcmLoginCapture.capture({
-      url: cfg.loginUrl, cookieUrl: cfg.cookieUrl, allowedHosts: cfg.allowedHosts,
+      url: cfg.loginUrl, cookieUrl: cfg.cookieUrl, cookieUrls: cfg.cookieUrls ?? [cfg.cookieUrl],
+      storageKeys: cfg.storageKeys ?? [], allowedHosts: cfg.allowedHosts,
       cookieNames: cfg.cookieNames ?? [], requiredAny: cfg.requiredAny ?? [], mode: cfg.mode,
       title: `${meta.name}登录`,
     })

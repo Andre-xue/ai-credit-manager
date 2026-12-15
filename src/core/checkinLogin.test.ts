@@ -15,13 +15,23 @@ describe('签到登录获取配置', () => {
         else expect(login!.requiredAny?.length).toBeGreaterThan(0)
       }
     }
-    expect(CHECKIN_PLATFORMS.find(p => p.id === 'teleagent')!.login!.cookieNames).toEqual(['operationToken'])
+    const ta = CHECKIN_PLATFORMS.find(p => p.id === 'teleagent')!.login!
+    // 根路径落应用广场不下发 token，必须走 TeleAgent 登录入口（643 真机根因）
+    expect(ta.loginUrl).toContain('/meter/teleagent-login/login')
+    expect(ta.cookieNames).toEqual(['operationToken', 'operToken', 'x-token', 'X-Token'])
+    expect(ta.cookieUrls?.some(u => u.endsWith('/teleagent'))).toBe(true)
+    expect(ta.storageKeys).toContain('user_token')
   })
   it('value 提取目标 cookie，缺失返回 null', () => {
     const cfg = platformMeta('teleagent').login!
     expect(extractCredential(cfg, [{ name: 'a', value: '1' }, { name: 'operationToken', value: 'tok' }])).toBe('tok')
     expect(extractCredential(cfg, [{ name: 'a', value: '1' }])).toBeNull()
     expect(extractCredentialFromString(cfg, 'a=1; operationToken=tok2')).toBe('tok2')
+    expect(extractCredentialFromString(cfg, 'operToken=tok3')).toBe('tok3')
+    expect(extractCredentialFromString(cfg, 'x-token=tok4')).toBe('tok4')
+    // cookie 优先于 localStorage 桥接
+    expect(extractCredentialFromString(cfg, 'acm_ls_capture=ls%20tok; operationToken=tok5')).toBe('tok5')
+    expect(extractCredentialFromString(cfg, 'acm_ls_capture=ls%20tok')).toBe('ls tok')
   })
   it('whole 组装整串且必须含必需 cookie', () => {
     const cfg = platformMeta('dumate').login!
@@ -29,6 +39,11 @@ describe('签到登录获取配置', () => {
     expect(extractCredential(cfg, [{ name: 'bce-user-info', value: 'c' }, { name: 'x', value: '1' }])).toBe('bce-user-info=c; x=1')
     const db = platformMeta('doubao').login!
     expect(extractCredentialFromString(db, 'ttwid=1; sessionid=s')).toBe('ttwid=1; sessionid=s')
+    expect(db.loginUrl).toContain('/chat/')
+    expect(db.requiredAny).toContain('uid_tt')
+    // document.cookie 桥接合并
+    expect(extractCredentialFromString(db, 'acm_doc_cookie=' + encodeURIComponent('sessionid=abc; uid_tt=9')))
+      .toBe('sessionid=abc; uid_tt=9')
   })
 })
 

@@ -35,6 +35,8 @@ class LoginCapturePlugin : Plugin() {
             putStringArrayListExtra("allowedHosts", ArrayList(jsonArrayToList(call, "allowedHosts")))
             putStringArrayListExtra("cookieNames", ArrayList(jsonArrayToList(call, "cookieNames")))
             putStringArrayListExtra("requiredAny", ArrayList(jsonArrayToList(call, "requiredAny")))
+            putStringArrayListExtra("cookieUrls", ArrayList(jsonArrayToList(call, "cookieUrls")))
+            putStringArrayListExtra("storageKeys", ArrayList(jsonArrayToList(call, "storageKeys")))
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)

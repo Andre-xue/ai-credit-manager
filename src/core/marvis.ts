@@ -12,10 +12,10 @@ import { recordPoolUsage } from './poolCore'
  */
 
 export const MARVIS_BASE = 'https://yybadaccess.3g.qq.com'
-const MARVIS_ACCESS_KEY = 'c2ViNGU1M2MtYjU4ZS00YjE5LWE5M2MtYjM0YjU0YjU0YjU0'
-const MARVIS_ELECTRON_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Marvis/1.0.0 Chrome/126.0.0.0 Electron/31.0.0 Safari/537.36'
-export const MARVIS_QQ_CLIENT_ID = '102081668'
-export const MARVIS_WX_APPID = 'wxd3f2a1b8c4e5f607'
+const MARVIS_ACCESS_KEY = 'fpzkeTlcGLVP37qiOWd29MyaOqaJYxMi'
+const MARVIS_ELECTRON_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Marvis/1.60.3300.408 Chrome/152.0.7977.130 Electron/44.7.0 Safari/537.36'
+export const MARVIS_QQ_CLIENT_ID = '1903794758'
+export const MARVIS_WX_APPID = 'wxb650708317d56f88'
 
 export interface MarvisSecret {
   openid: string
@@ -162,15 +162,9 @@ export function md5Hex(input: string): string {
 
 // ---------------- 协议头 ----------------
 
-function nonce(): string {
-  const bytes = new Uint8Array(16)
-  crypto.getRandomValues(bytes)
-  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
-}
-
 export function marvisBusinessHeaders(secret: MarvisSecret, query: string): Record<string, string> {
-  const ts = String(Math.floor(Date.now() / 1000))
-  const nc = nonce()
+  const ts = String(Date.now())
+  const nc = String(1000 + Math.floor(Math.random() * 9000))
   return {
     'Content-Type': 'application/json',
     'User-Agent': MARVIS_ELECTRON_UA,
@@ -195,8 +189,8 @@ function randomUskey(): string {
 
 export function marvisChatHeaders(secret: MarvisSecret): Record<string, string> {
   const ext = JSON.stringify({
-    osVersion: '14.0', guid: secret.guid, uskey: randomUskey(), nonce: crypto.randomUUID(),
-    reqScene: 1, taskType: 'user', clientVersion: '1.0.0', isIoa: false,
+    osVersion: 'Windows-10-10.0.26200', guid: secret.guid, uskey: randomUskey(), nonce: crypto.randomUUID(),
+    reqScene: 1, taskType: 'user', clientVersion: '1.60.3300.765', isIoa: false,
   })
   return {
     'Content-Type': 'application/json',
@@ -227,7 +221,7 @@ export function marvisChatHeaders(secret: MarvisSecret): Record<string, string> 
 export function marvisAuthorizeUrl(kind: 'qq' | 'wx', guid: string): string {
   const redirect = encodeURIComponent(`${MARVIS_BASE}/marvis_client_login/marvis_oauth?login_type=${kind === 'qq' ? 'QC' : 'WX'}`)
   if (kind === 'qq') {
-    const state = (Math.random() * 100000).toFixed(5)
+    const state = String(Math.random() * 100)
     return `https://graph.qq.com/oauth2.0/authorize?response_type=code&client_id=${MARVIS_QQ_CLIENT_ID}&redirect_uri=${redirect}&state=${state}&which=Login&display=pc`
   }
   return `https://open.weixin.qq.com/connect/qrconnect?appid=${MARVIS_WX_APPID}&redirect_uri=${redirect}&response_type=code&scope=snsapi_login&state=${guid}`
@@ -279,7 +273,7 @@ export function parseSetCookies(header: string): Record<string, string> {
 
 export async function exchangeMarvisCode(kind: 'qq' | 'wx', code: string, state: string, guid: string): Promise<MarvisSecret> {
   const url = `${MARVIS_BASE}/marvis_client_login/marvis_oauth?login_type=${kind === 'qq' ? 'QC' : 'WX'}&code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`
-  const res = await httpFull('GET', url, { 'User-Agent': MARVIS_ELECTRON_UA, 'Ual-Access-Guid': guid })
+  const res = await httpFull('GET', url, { Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8', 'User-Agent': MARVIS_ELECTRON_UA, 'Ual-Access-Guid': guid })
   const cookies = parseSetCookies(res.headers['set-cookie'] ?? '')
   const openid = cookies.openid ?? ''
   const accessToken = cookies.accesstoken ?? cookies.access_token ?? ''
@@ -288,7 +282,7 @@ export async function exchangeMarvisCode(kind: 'qq' | 'wx', code: string, state:
     throw new Error(`换取登录凭据失败（HTTP ${res.status}），请重新登录；原文：${res.text.slice(0, 200)}`)
   }
   const expireRaw = Number(cookies.access_token_expire_time ?? 0)
-  const expiresAt = expireRaw > 1e12 ? expireRaw : expireRaw > 0 ? expireRaw * 1000 : Date.now() + 2 * 3600 * 1000
+  const expiresAt = expireRaw > 1e12 ? expireRaw : expireRaw > 0 ? expireRaw * 1000 : Date.now() + (kind === 'wx' ? 2 * 3600 * 1000 : 30 * 24 * 3600 * 1000)
   return {
     openid, accessToken, refreshToken,
     nickname: cookies.nickname ?? '',

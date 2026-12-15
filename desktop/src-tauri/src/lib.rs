@@ -7487,6 +7487,10 @@ struct CheckinLoginCfg {
     title: &'static str,
     login_url: &'static str,
     cookie_url: &'static str,
+    /// cookie 可能按 Path 下发，逐个地址探测（643：天翼根路径落应用广场读不到）
+    cookie_urls: &'static [&'static str],
+    /// cookie 抓不到时读 localStorage 的键（注入脚本桥接回 acm_ls_capture cookie）
+    storage_keys: &'static [&'static str],
     mode_whole: bool,
     cookie_names: &'static [&'static str],
     required_any: &'static [&'static str],
@@ -7495,17 +7499,32 @@ struct CheckinLoginCfg {
 
 fn checkin_login_cfg(platform: &str) -> Option<CheckinLoginCfg> {
     Some(match platform {
-        "doubao" => CheckinLoginCfg { title: "豆包登录 · AI 魔方", login_url: "https://www.doubao.com/", cookie_url: "https://www.doubao.com/", mode_whole: true, cookie_names: &[], required_any: &["sessionid", "sessionid_ss", "sid_tt", "sid_guard"], allowed_hosts: &["doubao.com", "bytedance.com", "feishu.cn", "larksuite.com", "snssdk.com"] },
-        "xiaohuanxiong" => CheckinLoginCfg { title: "商汤小浣熊登录 · AI 魔方", login_url: "https://xiaohuanxiong.com/", cookie_url: "https://xiaohuanxiong.com/", mode_whole: false, cookie_names: &["xhx_token"], required_any: &[], allowed_hosts: &["xiaohuanxiong.com", "sensetime.com"] },
-        "teleagent" => CheckinLoginCfg { title: "天翼 AI 登录 · AI 魔方", login_url: "https://agent.teleai.com.cn/", cookie_url: "https://agent.teleai.com.cn/", mode_whole: false, cookie_names: &["operationToken"], required_any: &[], allowed_hosts: &["teleai.com.cn", "189.cn", "chinatelecom.com.cn"] },
-        "lingxi" => CheckinLoginCfg { title: "WPS 灵犀登录 · AI 魔方", login_url: "https://lingxi.wps.cn/", cookie_url: "https://lingxi.wps.cn/", mode_whole: false, cookie_names: &["wps_sid"], required_any: &[], allowed_hosts: &["wps.cn", "wps.com", "kingsoft.com"] },
-        "dumate" => CheckinLoginCfg { title: "百度 DuMate 登录 · AI 魔方", login_url: "https://console.bce.baidu.com/", cookie_url: "https://console.bce.baidu.com/", mode_whole: true, cookie_names: &[], required_any: &["bce-user-info"], allowed_hosts: &["baidu.com"] },
+        "doubao" => CheckinLoginCfg { title: "豆包登录 · AI 魔方", login_url: "https://www.doubao.com/chat/", cookie_url: "https://www.doubao.com/chat/", cookie_urls: &["https://www.doubao.com/", "https://www.doubao.com/chat/"], storage_keys: &[], mode_whole: true, cookie_names: &[], required_any: &["sessionid", "sessionid_ss", "sid_tt", "sid_guard", "uid_tt", "uid_tt_ss"], allowed_hosts: &["doubao.com", "bytedance.com", "zijieapi.com", "feishu.cn", "larksuite.com", "snssdk.com"] },
+        "xiaohuanxiong" => CheckinLoginCfg { title: "商汤小浣熊登录 · AI 魔方", login_url: "https://xiaohuanxiong.com/", cookie_url: "https://xiaohuanxiong.com/", cookie_urls: &["https://xiaohuanxiong.com/"], storage_keys: &[], mode_whole: false, cookie_names: &["xhx_token"], required_any: &[], allowed_hosts: &["xiaohuanxiong.com", "sensetime.com"] },
+        "teleagent" => CheckinLoginCfg { title: "天翼 AI 登录 · AI 魔方", login_url: "https://agent.teleai.com.cn/meter/teleagent-login/login", cookie_url: "https://agent.teleai.com.cn/teleagent", cookie_urls: &["https://agent.teleai.com.cn/", "https://agent.teleai.com.cn/teleagent", "https://agent.teleai.com.cn/meter/teleagent-login/login"], storage_keys: &["user_token", "sso_token", "console_token"], mode_whole: false, cookie_names: &["operationToken", "operToken", "x-token", "X-Token"], required_any: &[], allowed_hosts: &["teleai.com.cn", "189.cn", "chinatelecom.com.cn"] },
+        "lingxi" => CheckinLoginCfg { title: "WPS 灵犀登录 · AI 魔方", login_url: "https://lingxi.wps.cn/", cookie_url: "https://lingxi.wps.cn/", cookie_urls: &["https://lingxi.wps.cn/", "https://www.wps.cn/"], storage_keys: &[], mode_whole: false, cookie_names: &["wps_sid"], required_any: &[], allowed_hosts: &["wps.cn", "wps.com", "kingsoft.com"] },
+        "dumate" => CheckinLoginCfg { title: "百度 DuMate 登录 · AI 魔方", login_url: "https://console.bce.baidu.com/", cookie_url: "https://console.bce.baidu.com/", cookie_urls: &["https://console.bce.baidu.com/", "https://www.baidu.com/"], storage_keys: &[], mode_whole: true, cookie_names: &[], required_any: &["bce-user-info"], allowed_hosts: &["baidu.com"] },
         _ => return None,
     })
 }
 
 fn host_allowed(host: &str, allowed: &[&str]) -> bool {
     allowed.iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
+fn percent_decode(v: &str) -> String {
+    let bytes = v.as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(b) = u8::from_str_radix(&v[i + 1..i + 3], 16) {
+                out.push(b); i += 3; continue;
+            }
+        }
+        out.push(bytes[i]); i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[tauri::command]
@@ -7530,30 +7549,79 @@ fn open_checkin_login(app: tauri::AppHandle, platform: String) -> Result<String,
     let _ = win.set_focus();
     let handle = app.clone();
     std::thread::spawn(move || {
-        let cookie_url: tauri::Url = match cfg.cookie_url.parse() { Ok(u) => u, Err(_) => return };
-        // 最多等 5 分钟；用户关窗即明示失败
-        for _ in 0..300 {
+        let probe_urls: Vec<tauri::Url> = cfg.cookie_urls.iter()
+            .filter_map(|u| u.parse::<tauri::Url>().ok()).collect();
+        let login_parsed: Option<tauri::Url> = cfg.login_url.parse().ok();
+        let mut last_path = String::new();
+        let mut seen_names: Vec<String> = Vec::new();
+        let mut navigated = false;
+        let fail_msg = |last_path: &str, seen: &[String]| -> String {
+            let where_ = if last_path.is_empty() { "登录页".to_string() } else { format!("停在 {last_path}") };
+            let names = if seen.is_empty() { "还没读到任何登录 Cookie".to_string() }
+                else { format!("只读到 Cookie：{}", seen.join("、")) };
+            format!("未抓到凭据（{where_}，{names}）。请确认已登录成功并进入应用内页后稍等自动抓取，或按使用说明粘贴凭据兜底")
+        };
+        // 最多等 5 分钟；用户关窗即明示失败原因
+        for tick in 0..300u32 {
             std::thread::sleep(std::time::Duration::from_secs(1));
             if CHECKIN_LOGIN_GEN.load(std::sync::atomic::Ordering::SeqCst) != gen { return; }
             let Some(w) = handle.get_webview_window(CHECKIN_LOGIN_LABEL) else {
                 if let Some(main) = handle.get_webview_window("main") {
                     let _ = main.emit(CHECKIN_LOGIN_EVENT, serde_json::json!({
-                        "platform": platform, "outcome": "closed", "message": "登录窗口已关闭，未抓到凭据，可重试",
+                        "platform": platform, "outcome": "closed",
+                        "message": format!("登录窗口已关闭，{}", fail_msg(&last_path, &seen_names)),
                     }));
                 }
                 return;
             };
-            let Ok(cookies) = w.cookies_for_url(cookie_url.clone()) else { continue };
-            let pairs: Vec<(String, String)> = cookies.iter()
-                .map(|c| (c.name().to_string(), c.value().to_string()))
-                .filter(|(_, v)| !v.is_empty())
-                .collect();
+            // 当前页 + 配置探测地址一起读（cookie 可能按 Path 下发）
+            let mut urls = probe_urls.clone();
+            if let Ok(cur) = w.url() {
+                last_path = format!("{}{}", cur.host_str().unwrap_or(""), cur.path());
+                if cur.scheme() == "https" { urls.push(cur); }
+            }
+            let mut pairs: Vec<(String, String)> = Vec::new();
+            for u in &urls {
+                if let Ok(cookies) = w.cookies_for_url(u.clone()) {
+                    for c in cookies.iter() {
+                        let (n, v) = (c.name().to_string(), c.value().to_string());
+                        if v.is_empty() { continue; }
+                        if !seen_names.contains(&n) && n != "acm_ls_capture" && n != "acm_doc_cookie" { seen_names.push(n.clone()); }
+                        if !pairs.iter().any(|(pn, _)| *pn == n) { pairs.push((n, v)); }
+                    }
+                }
+            }
+            // document.cookie 桥接：绕 cookies_for_url 域名/Path 过滤（非 HttpOnly 部分）
+            if tick % 2 == 1 {
+                let _ = w.eval("(function(){try{if(document.cookie)document.cookie='acm_doc_cookie='+encodeURIComponent(document.cookie)+'; path=/';}catch(e){}})()");
+            }
+            if let Some((_, bridge)) = pairs.iter().find(|(n, _)| n == "acm_doc_cookie").cloned() {
+                let decoded = percent_decode(&bridge);
+                for part in decoded.split(';') {
+                    if let Some((n, v)) = part.trim().split_once('=') {
+                        if !v.is_empty() && !pairs.iter().any(|(pn, _)| pn == n) {
+                            if !seen_names.contains(&n.to_string()) { seen_names.push(n.to_string()); }
+                            pairs.push((n.to_string(), v.to_string()));
+                        }
+                    }
+                }
+            }
+            // localStorage 兜底：注入脚本把 token 写进 acm_ls_capture cookie 桥接回传
+            if !cfg.storage_keys.is_empty() && tick % 3 == 2 {
+                let keys = cfg.storage_keys.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(",");
+                let js = format!(
+                    "(function(){{try{{var ks=[{keys}];for(var i=0;i<ks.length;i++){{var v=localStorage.getItem(ks[i]);if(v){{document.cookie='acm_ls_capture='+encodeURIComponent(v)+'; path=/';break;}}}}}}catch(e){{}}}})()"
+                );
+                let _ = w.eval(&js);
+            }
             let credential: Option<String> = if cfg.mode_whole {
                 if cfg.required_any.iter().any(|n| pairs.iter().any(|(name, _)| name == n)) {
-                    Some(pairs.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join("; "))
+                    Some(pairs.iter().filter(|(n, _)| n != "acm_ls_capture" && n != "acm_doc_cookie")
+                        .map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join("; "))
                 } else { None }
             } else {
                 cfg.cookie_names.iter().find_map(|n| pairs.iter().find(|(name, _)| name == n).map(|(_, v)| v.clone()))
+                    .or_else(|| pairs.iter().find(|(name, _)| name == "acm_ls_capture").map(|(_, v)| percent_decode(v)))
             };
             if let Some(cred) = credential {
                 if let Some(main) = handle.get_webview_window("main") {
@@ -7564,11 +7632,21 @@ fn open_checkin_login(app: tauri::AppHandle, platform: String) -> Result<String,
                 let _ = w.close();
                 return;
             }
+            // 落错页（如天翼应用广场）久等无凭据：自动导航回登录入口换票一次
+            if !navigated && tick >= 10 {
+                if let (Ok(cur), Some(login)) = (w.url(), login_parsed.clone()) {
+                    if cur.path() != login.path() && !seen_names.is_empty() {
+                        navigated = true;
+                        let _ = w.navigate(login);
+                    }
+                }
+            }
         }
         if let Some(w) = handle.get_webview_window(CHECKIN_LOGIN_LABEL) { let _ = w.close(); }
         if let Some(main) = handle.get_webview_window("main") {
             let _ = main.emit(CHECKIN_LOGIN_EVENT, serde_json::json!({
-                "platform": platform, "outcome": "timeout", "message": "登录超时（5 分钟），请重试",
+                "platform": platform, "outcome": "timeout",
+                "message": format!("登录超时（5 分钟），{}", fail_msg(&last_path, &seen_names)),
             }));
         }
     });
@@ -7601,7 +7679,7 @@ fn open_oauth_capture(app: tauri::AppHandle, url: String, callback_host: String,
         .title(title)
         .inner_size(900.0, 720.0)
         .incognito(true)
-        .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Marvis/1.0.0 Chrome/126.0.0.0 Electron/31.0.0 Safari/537.36")
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Marvis/1.60.3300.408 Chrome/152.0.7977.130 Electron/44.7.0 Safari/537.36")
         .on_navigation(move |url| {
             if url.scheme() != "https" { return false; }
             let h = url.host_str().unwrap_or("");

@@ -12,6 +12,10 @@ export interface CheckinLoginConfig {
   loginUrl: string
   /** 读 Cookie 的目标地址 */
   cookieUrl: string
+  /** 额外探测地址：cookie 可能按 Path 下发（如 /teleagent），根路径读不到 */
+  cookieUrls?: string[]
+  /** cookie 抓不到时读 localStorage 的键（经页面内桥接回传） */
+  storageKeys?: string[]
   /** value=只取目标 cookie 值；whole=整串 Cookie */
   mode: 'value' | 'whole'
   /** value 模式按序找的目标 cookie 名 */
@@ -76,7 +80,7 @@ export const CHECKIN_PLATFORMS: CheckinPlatformMeta[] = [
       '兜底：也可浏览器登录 doubao.com 后 F12 复制整行 Cookie，点「添加账号」粘贴。',
       COOKIE_GUIDE_TAIL,
     ],
-    login: { loginUrl: 'https://www.doubao.com/', cookieUrl: 'https://www.doubao.com/', mode: 'whole', requiredAny: ['sessionid', 'sessionid_ss', 'sid_tt', 'sid_guard'], allowedHosts: ['doubao.com', 'bytedance.com', 'feishu.cn', 'larksuite.com', 'snssdk.com'] },
+    login: { loginUrl: 'https://www.doubao.com/chat/', cookieUrl: 'https://www.doubao.com/chat/', cookieUrls: ['https://www.doubao.com/', 'https://www.doubao.com/chat/'], mode: 'whole', requiredAny: ['sessionid', 'sessionid_ss', 'sid_tt', 'sid_guard', 'uid_tt', 'uid_tt_ss'], allowedHosts: ['doubao.com', 'bytedance.com', 'zijieapi.com', 'feishu.cn', 'larksuite.com', 'snssdk.com'] },
   },
   {
     id: 'xiaohuanxiong', name: '商汤小浣熊', regionLabel: '国内', category: 'AI 助手', unit: '积分',
@@ -94,7 +98,7 @@ export const CHECKIN_PLATFORMS: CheckinPlatformMeta[] = [
       '兜底：也可 F12 复制 Cookie 里的 operationToken 粘贴添加。',
       COOKIE_GUIDE_TAIL,
     ],
-    login: { loginUrl: 'https://agent.teleai.com.cn/', cookieUrl: 'https://agent.teleai.com.cn/', mode: 'value', cookieNames: ['operationToken'], allowedHosts: ['teleai.com.cn', '189.cn', 'chinatelecom.com.cn'] },
+    login: { loginUrl: 'https://agent.teleai.com.cn/meter/teleagent-login/login', cookieUrl: 'https://agent.teleai.com.cn/teleagent', cookieUrls: ['https://agent.teleai.com.cn/', 'https://agent.teleai.com.cn/teleagent', 'https://agent.teleai.com.cn/meter/teleagent-login/login'], mode: 'value', cookieNames: ['operationToken', 'operToken', 'x-token', 'X-Token'], storageKeys: ['user_token', 'sso_token', 'console_token'], allowedHosts: ['teleai.com.cn', '189.cn', 'chinatelecom.com.cn'] },
   },
   {
     id: 'lingxi', name: 'WPS 灵犀', regionLabel: '国内', category: 'AI 办公', unit: '智点',
@@ -103,7 +107,7 @@ export const CHECKIN_PLATFORMS: CheckinPlatformMeta[] = [
       '兜底：也可 F12 复制 Cookie 里的 wps_sid 粘贴添加。',
       COOKIE_GUIDE_TAIL,
     ],
-    login: { loginUrl: 'https://lingxi.wps.cn/', cookieUrl: 'https://lingxi.wps.cn/', mode: 'value', cookieNames: ['wps_sid'], allowedHosts: ['wps.cn', 'wps.com', 'kingsoft.com'] },
+    login: { loginUrl: 'https://lingxi.wps.cn/', cookieUrl: 'https://lingxi.wps.cn/', cookieUrls: ['https://lingxi.wps.cn/', 'https://www.wps.cn/'], mode: 'value', cookieNames: ['wps_sid'], allowedHosts: ['wps.cn', 'wps.com', 'kingsoft.com'] },
   },
   {
     id: 'dumate', name: '百度 DuMate', regionLabel: '国内', category: 'AI 办公', unit: '积分',
@@ -112,7 +116,7 @@ export const CHECKIN_PLATFORMS: CheckinPlatformMeta[] = [
       '兜底：也可 F12 复制整行 Cookie（须含 bce-user-info）粘贴添加。',
       COOKIE_GUIDE_TAIL,
     ],
-    login: { loginUrl: 'https://console.bce.baidu.com/', cookieUrl: 'https://console.bce.baidu.com/', mode: 'whole', requiredAny: ['bce-user-info'], allowedHosts: ['baidu.com'] },
+    login: { loginUrl: 'https://console.bce.baidu.com/', cookieUrl: 'https://console.bce.baidu.com/', cookieUrls: ['https://console.bce.baidu.com/', 'https://www.baidu.com/'], mode: 'whole', requiredAny: ['bce-user-info'], allowedHosts: ['baidu.com'] },
   },
 ]
 
