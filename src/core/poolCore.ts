@@ -31,6 +31,26 @@ export function savePoolStrategy(s: PoolStrategy): void {
   try { localStorage.setItem(STRATEGY_KEY, s) } catch { /* 忽略 */ }
 }
 
+/** 单平台策略覆盖（645）：缺省继承全局 loadPoolStrategy */
+const STRATEGY_OVERRIDE_KEY = 'acm.pool.strategyOverride.v1'
+export function loadStrategyOverride(platform: string): PoolStrategy | null {
+  try {
+    const map = JSON.parse(localStorage.getItem(STRATEGY_OVERRIDE_KEY) ?? '{}') as Record<string, string>
+    const v = map[platform]
+    return POOL_STRATEGIES.some(x => x.id === v) ? (v as PoolStrategy) : null
+  } catch { return null }
+}
+export function saveStrategyOverride(platform: string, s: PoolStrategy | null): void {
+  try {
+    const map = JSON.parse(localStorage.getItem(STRATEGY_OVERRIDE_KEY) ?? '{}') as Record<string, string>
+    if (s) map[platform] = s; else delete map[platform]
+    localStorage.setItem(STRATEGY_OVERRIDE_KEY, JSON.stringify(map))
+  } catch { /* 忽略 */ }
+}
+export function effectivePoolStrategy(platform: string): PoolStrategy {
+  return loadStrategyOverride(platform) ?? loadPoolStrategy()
+}
+
 export function nextRoundRobinCursor(): number {
   try {
     const cur = Number(localStorage.getItem(RR_KEY) ?? '0') || 0
@@ -355,4 +375,23 @@ export function summarizePoolLedger(list: PoolLedgerEntry[]): PoolLedgerSummary 
     byAccount: [...byAccount.values()].sort((a, b) => b.calls - a.calls),
     byModel: [...byModel.values()].sort((a, b) => b.calls - a.calls),
   }
+}
+
+/** Marvis/AutoClaw 等池的账号排序（645 全局策略生效）：冷却中沉底 */
+export function orderAccountsByStrategy<T extends { cooldownUntil?: number }>(
+  accounts: T[], platform: string,
+  key: (a: T) => { avail?: number; resetAt?: number },
+): T[] {
+  const strategy = effectivePoolStrategy(platform)
+  const now = Date.now()
+  const ready = accounts.filter(a => (a.cooldownUntil ?? 0) <= now)
+  const resting = accounts.filter(a => (a.cooldownUntil ?? 0) > now)
+  let ordered = [...ready]
+  if (strategy === 'balanced') ordered.sort((a, b) => (key(b).avail ?? 0) - (key(a).avail ?? 0))
+  else if (strategy === 'expiry') ordered.sort((a, b) => (key(a).resetAt ?? Infinity) - (key(b).resetAt ?? Infinity))
+  else if (strategy === 'round-robin' && ordered.length > 1) {
+    const cur = nextRoundRobinCursor() % ordered.length
+    ordered = [...ordered.slice(cur), ...ordered.slice(0, cur)]
+  }
+  return [...ordered, ...resting]
 }

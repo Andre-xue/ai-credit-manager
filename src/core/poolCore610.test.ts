@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import {
   parseCreditPackages, classifyPoolError, parseRateLimitReset, sanitizePoolMessages,
   orderByStrategy, planKeepalive, keepaliveBackoffMs, summarizePoolLedger,
-  loadPoolStrategy, savePoolStrategy, stickyAccountFor, bindStickyAccount,
+  loadPoolStrategy, savePoolStrategy, loadStrategyOverride, saveStrategyOverride, effectivePoolStrategy, stickyAccountFor, bindStickyAccount,
 } from './poolCore'
 import {
   laneBreakerState, openLaneBreaker, clearLaneBreaker, classifyLaneRefusal, laneSessionId,
@@ -87,6 +87,13 @@ describe('五分配策略与保留下限', () => {
   it('策略与 sticky 持久化', () => {
     savePoolStrategy('expiry')
     expect(loadPoolStrategy()).toBe('expiry')
+    expect(effectivePoolStrategy('marvis')).toBe('expiry')
+    saveStrategyOverride('marvis', 'priority')
+    expect(loadStrategyOverride('marvis')).toBe('priority')
+    expect(effectivePoolStrategy('marvis')).toBe('priority')
+    expect(effectivePoolStrategy('autoclaw')).toBe('expiry')
+    saveStrategyOverride('marvis', null)
+    expect(effectivePoolStrategy('marvis')).toBe('expiry')
     bindStickyAccount('conv1', 'b')
     expect(stickyAccountFor('conv1')).toBe('b')
   })

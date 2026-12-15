@@ -3,7 +3,9 @@ import { ChevronRight } from 'lucide-react'
 import { ToolShell } from './WorkshopView'
 import { WbPoolPanel } from './WbPoolTool'
 import { LegacyMigrationBanner } from './LegacyMigrationBanner'
-import { listPoolMeta, getPoolState } from '../core/wbPool'
+import { listPoolMeta, getPoolState, orderPoolCandidates } from '../core/wbPool'
+import { POOL_STRATEGIES, loadPoolStrategy, savePoolStrategy, loadStrategyOverride, saveStrategyOverride, effectivePoolStrategy, type PoolStrategy } from '../core/poolCore'
+import { PoolModelSelect } from './PoolModelSelect'
 import { MarvisPoolPanel } from './MarvisPoolPanel'
 import { listMarvisAccounts } from '../core/marvis'
 import { AutoclawPoolPanel } from './AutoclawPoolPanel'
@@ -23,19 +25,45 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
   onOpenAgents: () => void
 }) {
   const [view, setView] = useState<'home' | 'wbpool' | 'marvis' | 'autoclaw' | 'doubao' | 'kimi' | 'qwen' | 'antigravity' | 'codex'>('home')
+  const [globalStrategy, setGlobalStrategy] = useState<PoolStrategy>(loadPoolStrategy)
+  const [, setNonce] = useState(0)
+  const strategyLabel = (platform: string) => {
+    const label = POOL_STRATEGIES.find(x => x.id === effectivePoolStrategy(platform))?.label ?? ''
+    return loadStrategyOverride(platform) ? `${label}（覆盖）` : label
+  }
+  const globalBar = (
+    <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', border: '1px solid var(--border)', borderRadius: 14, padding: '10px 14px', marginBottom: 16 }}>
+      <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>全局分配策略
+        <select className="input" value={globalStrategy} onChange={e => { const v = e.target.value as PoolStrategy; setGlobalStrategy(v); savePoolStrategy(v); notify(`全局分配策略：${POOL_STRATEGIES.find(x => x.id === v)?.label}`) }}>
+          {POOL_STRATEGIES.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
+        </select>
+      </label>
+      <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>池默认模型
+        <PoolModelSelect sessionPwd={sessionPwd} />
+      </label>
+    </div>
+  )
+  const inheritBar = (platform: string) => {
+    const override = loadStrategyOverride(platform)
+    return (
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', border: '1px solid var(--border)', borderRadius: 14, padding: '10px 14px', marginBottom: 16, fontSize: 13 }}>
+        <span>分配策略：<b>{strategyLabel(platform)}</b>{override ? '' : '（继承全局）'}</span>
+        <select className="input" value={override ?? ''} onChange={e => { const v = e.target.value as PoolStrategy | ''; saveStrategyOverride(platform, v || null); setNonce(n => n + 1); notify(v ? `本平台策略覆盖：${POOL_STRATEGIES.find(x => x.id === v)?.label}` : '已恢复继承全局策略') }}>
+          <option value="">继承全局</option>
+          {POOL_STRATEGIES.map(x => <option key={x.id} value={x.id}>覆盖：{x.label}</option>)}
+        </select>
+      </div>
+    )
+  }
   const metas = listPoolMeta()
   const state = getPoolState()
-  const now = Date.now()
-  const usable = metas.filter(m => {
-    const s = state[m.id]
-    return !s?.disabled && !s?.revoked && !(s?.cooldownUntil && s.cooldownUntil > now)
-  }).length
   const credits = metas.reduce((a, m) => a + (state[m.id]?.creditRemain ?? 0), 0)
   const creditsKnown = metas.some(m => state[m.id]?.creditRemain !== undefined)
 
   if (view === 'wbpool') {
     return (
       <ToolShell wide title="WorkBuddy 账号池" desc="" onBack={() => setView('home')}>
+        {inheritBar('workbuddy')}
         <LegacyMigrationBanner sessionPwd={sessionPwd} onUnlock={onUnlock} />
         <WbPoolPanel sessionPwd={sessionPwd} onUnlock={onUnlock} notify={notify} />
       </ToolShell>
@@ -45,6 +73,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
   if (view === 'marvis') {
     return (
       <ToolShell wide title="Marvis 账号池" desc="" onBack={() => setView('home')}>
+        {inheritBar('marvis')}
         <MarvisPoolPanel notify={notify} />
       </ToolShell>
     )
@@ -53,6 +82,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
   if (view === 'autoclaw') {
     return (
       <ToolShell wide title="AutoClaw 账号池" desc="" onBack={() => setView('home')}>
+        {inheritBar('autoclaw')}
         <AutoclawPoolPanel notify={notify} />
       </ToolShell>
     )
@@ -61,6 +91,7 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
   if (view === 'doubao') {
     return (
       <ToolShell wide title="豆包账号池" desc="" onBack={() => setView('home')}>
+        {inheritBar('doubao')}
         <DoubaoPoolPanel notify={notify} />
       </ToolShell>
     )
@@ -118,19 +149,20 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
   const row = (label: string, cards: React.ReactNode[]) => (
     <div style={{ marginBottom: 18 }}>
       <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 10 }}>{label}</div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>{cards}</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: 12 }}>{cards}</div>
     </div>
   )
 
   return (
     <ToolShell wide title="AI 账户池" desc="" onBack={onBack}>
+      {globalBar}
       {row('国内', [
         card('WorkBuddy 账号池',
-          [['账号', String(metas.length)], ['可用', String(usable)], ['积分', creditsKnown ? Math.round(credits).toLocaleString() : '—']],
+          [['账号', String(metas.length)], ['合计积分', creditsKnown ? Math.round(credits).toLocaleString() : '—'], ['当前使用', metas.find(m => m.id === orderPoolCandidates(metas, state, Date.now()).ready[0]?.id)?.label ?? '—'], ['策略', strategyLabel('workbuddy')]],
           metas.length ? '已接入' : '未添加', metas.length > 0, () => setView('wbpool')),
-        (() => { const ac = listAutoclawAccounts(); const total = ac.reduce((a, m) => a + (m.wallet?.total ?? 0), 0); const known = ac.some(m => m.wallet); return card('AutoClaw', [['账号', String(ac.length)], ['积分', known ? Math.round(total).toLocaleString() : '—']], ac.length ? '已接入' : '未添加', ac.length > 0, () => setView('autoclaw')) })(),
-        (() => { const mv = listMarvisAccounts(); const avail = mv.reduce((a, m) => a + (m.wallet?.avail ?? 0), 0); const known = mv.some(m => m.wallet); return card('Marvis', [['账号', String(mv.length)], ['可用额度', known ? (avail >= 10000 ? `${(avail / 10000).toFixed(1)}万` : String(Math.round(avail))) : '—']], mv.length ? '已接入' : '未添加', mv.length > 0, () => setView('marvis')) })(),
-        (() => { const db = listDoubaoAccounts(); return card('豆包', [['账号', String(db.length)], ['额度', db.some(a => a.quota) ? '已查询' : '—']], db.length ? '已接入' : '未添加', db.length > 0, () => setView('doubao')) })(),
+        (() => { const ac = listAutoclawAccounts(); const total = ac.reduce((a, m) => a + (m.wallet?.total ?? 0), 0); const known = ac.some(m => m.wallet); return card('AutoClaw', [['账号', String(ac.length)], ['合计积分', known ? Math.round(total).toLocaleString() : '—'], ['当前使用', ac.find(a => !a.needsRelogin && (a.cooldownUntil ?? 0) <= Date.now())?.label ?? '—'], ['策略', strategyLabel('autoclaw')]], ac.length ? '已接入' : '未添加', ac.length > 0, () => setView('autoclaw')) })(),
+        (() => { const mv = listMarvisAccounts(); const avail = mv.reduce((a, m) => a + (m.wallet?.avail ?? 0), 0); const known = mv.some(m => m.wallet); return card('Marvis', [['账号', String(mv.length)], ['合计可用', known ? (avail >= 10000 ? `${(avail / 10000).toFixed(1)}万` : String(Math.round(avail))) : '—'], ['当前使用', mv.find(a => !a.needsRelogin && (a.cooldownUntil ?? 0) <= Date.now())?.label ?? '—'], ['策略', strategyLabel('marvis')]], mv.length ? '已接入' : '未添加', mv.length > 0, () => setView('marvis')) })(),
+        (() => { const db = listDoubaoAccounts(); return card('豆包', [['账号', String(db.length)], ['额度', db.some(a => a.quota) ? '已查询' : '—'], ['当前使用', db[0]?.label ?? '—'], ['策略', strategyLabel('doubao')]], db.length ? '已接入' : '未添加', db.length > 0, () => setView('doubao')) })(),
         card('Kimi Code', [['账号', '自身登录'], ['额度', 'Plus 周额度']], '工作台派活', true, () => setView('kimi')),
         card('Qwen Code', [['账号', '自身登录'], ['额度', '订阅为准']], '工作台派活', true, () => setView('qwen')),
       ])}

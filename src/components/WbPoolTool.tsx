@@ -10,12 +10,9 @@ import {
   getPoolModelPref, orderPoolCandidates, poolCredits, runPoolKeepalive,
   type PoolAccountMeta, type PoolAccountState, type PoolAccountStatus, type PoolCreditInfo,
 } from '../core/wbPool'
-import {
-  POOL_STRATEGIES, loadPoolStrategy, savePoolStrategy, loadPoolLedger, summarizePoolLedger,
-  type PoolStrategy,
-} from '../core/poolCore'
+import { loadPoolLedger, summarizePoolLedger } from '../core/poolCore'
 import { allLaneBreakers, clearLaneBreaker } from '../core/freeLane'
-import { PoolModelSelect } from './PoolModelSelect'
+import { POINTS_JOBS, POINTS_AUTO_EVENT, readPointsSettings, savePointsSettings, togglePointsJobSettings, type PointsAutoSettings, type PointsJob } from '../core/pointsAuto'
 
 /**
  * WorkBuddy 账号池管理（v0.1.359 上线；v0.1.488 从工坊独立页迁入「每日签到」页的
@@ -36,7 +33,22 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
   const [testInput, setTestInput] = useState('你好，简单介绍一下你自己')
   const [testReply, setTestReply] = useState('')
   const [testMeta, setTestMeta] = useState('')
-  const [strategy, setStrategy] = useState<PoolStrategy>(loadPoolStrategy)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [pointsSettings, setPointsSettings] = useState<PointsAutoSettings>(() => readPointsSettings())
+  useEffect(() => {
+    const refresh = () => setPointsSettings(readPointsSettings())
+    window.addEventListener(POINTS_AUTO_EVENT, refresh)
+    return () => window.removeEventListener(POINTS_AUTO_EVENT, refresh)
+  }, [])
+  const toggleJob = (job: PointsJob, on: boolean) => {
+    const r = togglePointsJobSettings(readPointsSettings(), job, on)
+    if (r.needsConfirm) {
+      if (!confirm('任务奖励靠事件链打分领奖，风险最高。确认开启？')) return
+      const next = { ...readPointsSettings(), tasksRiskAck: true, enabled: { ...readPointsSettings().enabled, tasks: true } }
+      savePointsSettings(next); setPointsSettings(next); return
+    }
+    savePointsSettings(r.settings); setPointsSettings(r.settings)
+  }
   const [credits, setCredits] = useState<PoolCreditInfo[]>([])
   const [breakers, setBreakers] = useState(allLaneBreakers)
   const ledger = summarizePoolLedger(loadPoolLedger())
@@ -168,16 +180,7 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
     <>
       <LegacyMigrationBanner sessionPwd={sessionPwd} onUnlock={onUnlock} />
 
-      <p style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.7, margin: '0 0 12px' }}>
-        分配策略五选一 · 按模型冷却（解析上游 reset）· 积分保留下限 · 凭据临期错峰续期 · 401 自动续期重试。
-      </p>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
-        <label className="ws-route" style={{ margin: 0 }}>
-          <span>分配策略</span>
-          <select className="input" value={strategy} onChange={e => { const v = e.target.value as PoolStrategy; setStrategy(v); savePoolStrategy(v); notify(`分配策略：${POOL_STRATEGIES.find(x => x.id === v)?.label}`) }}>
-            {POOL_STRATEGIES.map(x => <option key={x.id} value={x.id}>{x.label} — {x.desc}</option>)}
-          </select>
-        </label>
         {credits.length > 0 && (
           <span style={{ fontSize: 13 }}>
             池积分合计 <b>{Math.round(credits.reduce((a, c) => a + (c.summary?.totalRemain ?? 0), 0)).toLocaleString()}</b>
@@ -218,8 +221,9 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
         </span>
       </div>
 
-      <div style={{ marginTop: 12, border: metas.length ? '1px solid var(--border)' : 'none', borderRadius: 14, background: 'var(--panel)', padding: '2px 14px' }}>
-        {metas.map(m => {
+      {selectedId && <button className="btn sm" style={{ marginTop: 12 }} onClick={() => setSelectedId(null)}>← 返回账号列表</button>}
+      <div style={{ marginTop: 12, display: 'grid', gap: 10, gridTemplateColumns: selectedId ? '1fr' : 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))' }}>
+        {metas.filter(m => !selectedId || m.id === selectedId).map(m => {
           const st = poolState[m.id] ?? {}
           const info = statusOf(m.id)
           const exp = expires[m.id]
@@ -227,7 +231,7 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
           const coolLeftMin = cooling ? Math.max(1, Math.ceil((st.cooldownUntil! - Date.now()) / 60000)) : 0
           const iconBtn: React.CSSProperties = { padding: '4px 7px' }
           return (
-            <div key={m.id} style={{ padding: '9px 0', borderTop: '1px solid var(--border)', opacity: st.disabled ? 0.55 : 1 }}>
+            <div key={m.id} onClick={() => setSelectedId(m.id)} style={{ padding: 14, border: `1px solid ${m.id === currentId ? '#7c3aed' : 'var(--border)'}`, borderRadius: 14, background: 'var(--panel)', opacity: st.disabled ? 0.55 : 1, cursor: selectedId ? 'default' : 'pointer' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ flexShrink: 0, fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'var(--panel-2)', color: st.disabled ? 'var(--text-3)' : cooling ? '#d97706' : info?.error ? 'var(--danger, #d33)' : m.id === currentId ? '#16a34a' : 'var(--text-3)' }}>
                   {st.disabled ? '已停用' : cooling ? `冷却中 · 剩 ${coolLeftMin} 分钟` : info?.error ? '异常' : m.id === currentId ? '使用中' : '待命'}
@@ -264,6 +268,19 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
                 </span>
               </div>
               {st.lastError && <div style={{ fontSize: 12, color: 'var(--danger, #d33)', marginTop: 3 }}>最近错误：{st.lastError}</div>}
+              {selectedId === m.id && (
+                <div style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 10 }} onClick={e => e.stopPropagation()}>
+                  <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>积分自动化</div>
+                  <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                    {POINTS_JOBS.map(j => (
+                      <label key={j.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>
+                        <input type="checkbox" checked={pointsSettings.enabled[j.id]} onChange={e => toggleJob(j.id, e.target.checked)} />
+                        {j.name}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
               {(() => {
                 const ci = credits.find(c => c.meta.id === m.id)
                 return (
@@ -291,12 +308,6 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
 
       {metas.length > 0 && (
         <div style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <label className="ws-route" style={{ margin: 0 }}>
-              <span>池默认模型</span>
-              <PoolModelSelect sessionPwd={sessionPwd} />
-            </label>
-          </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             <input className="input" style={{ flex: 1 }} value={testInput} onChange={e => setTestInput(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') void runTest() }} placeholder="给池子发一句话试试" />

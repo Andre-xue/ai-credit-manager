@@ -8,6 +8,7 @@ import {
 export function DoubaoPoolPanel({ notify }: { notify: (msg: string) => void }) {
   const [nonce, setNonce] = useState(0)
   const [busy, setBusy] = useState('')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const accounts = listDoubaoAccounts()
   void nonce
   const bump = () => setNonce(n => n + 1)
@@ -32,11 +33,13 @@ export function DoubaoPoolPanel({ notify }: { notify: (msg: string) => void }) {
         ? <button className="btn primary" disabled={!!busy} onClick={() => void doLogin()} style={{ marginBottom: 14 }}>{busy === 'login' ? '等待豆包登录…' : '登录获取添加'}</button>
         : <div style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 14 }}>网页版不支持登录获取，请在桌面或手机 App 登录，或到积分自动化粘贴添加。</div>}
       {!accounts.length && <div style={{ fontSize: 13, color: 'var(--text-3)' }}>还没有豆包账号。</div>}
-      <div style={{ display: 'grid', gap: 10 }}>
-        {accounts.map(a => (
-          <div key={a.id} style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 14 }}>
+      <div style={{ display: 'grid', gap: 10, gridTemplateColumns: selectedId ? '1fr' : 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))' }}>
+        {selectedId && <button className="btn sm" style={{ justifySelf: 'start' }} onClick={() => setSelectedId(null)}>← 返回账号列表</button>}
+        {accounts.filter(a => !selectedId || a.id === selectedId).map(a => (
+          <div key={a.id} onClick={() => setSelectedId(a.id)} style={{ border: `1px solid ${a.id === accounts.find(x => !(x as { needsRelogin?: boolean }).needsRelogin && ((x as { cooldownUntil?: number }).cooldownUntil ?? 0) <= Date.now())?.id ? '#7c3aed' : 'var(--border)'}`, borderRadius: 14, padding: 14, cursor: selectedId ? 'default' : 'pointer' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 700, flex: 1, minWidth: 0 }}>{a.label}</span>
+              {a.id === accounts.find(x => !(x as { needsRelogin?: boolean }).needsRelogin && ((x as { cooldownUntil?: number }).cooldownUntil ?? 0) <= Date.now())?.id && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'rgba(124,58,237,.14)', color: '#7c3aed', fontWeight: 700 }}>使用中</span>}
               {a.quota?.plan && <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{a.quota.plan}</span>}
               <button className="btn sm" disabled={busy === a.id} onClick={() => { setBusy(a.id); void refreshDoubaoQuota(a.id).catch(e => notify(e instanceof Error ? e.message : String(e))).finally(() => { setBusy(''); bump() }) }}>刷新额度</button>
               {doubaoLoginSupported() && <button className="btn sm" disabled={!!busy} onClick={() => void doLogin(a.id)}>重新登录</button>}

@@ -8,6 +8,7 @@ import {
 export function AutoclawPoolPanel({ notify }: { notify: (msg: string) => void }) {
   const [nonce, setNonce] = useState(0)
   const [busy, setBusy] = useState('')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')
   const [codeSent, setCodeSent] = useState(false)
@@ -50,11 +51,13 @@ export function AutoclawPoolPanel({ notify }: { notify: (msg: string) => void })
         })}>粘贴添加</button>
       </div>
       {!accounts.length && <div style={{ fontSize: 13, color: 'var(--text-3)' }}>还没有 AutoClaw 账号。</div>}
-      <div style={{ display: 'grid', gap: 10 }}>
-        {accounts.map(a => (
-          <div key={a.id} style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 14 }}>
+      <div style={{ display: 'grid', gap: 10, gridTemplateColumns: selectedId ? '1fr' : 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))' }}>
+        {selectedId && <button className="btn sm" style={{ justifySelf: 'start' }} onClick={() => setSelectedId(null)}>← 返回账号列表</button>}
+        {accounts.filter(a => !selectedId || a.id === selectedId).map(a => (
+          <div key={a.id} onClick={() => setSelectedId(a.id)} style={{ border: `1px solid ${a.id === accounts.find(x => !(x as { needsRelogin?: boolean }).needsRelogin && ((x as { cooldownUntil?: number }).cooldownUntil ?? 0) <= Date.now())?.id ? '#7c3aed' : 'var(--border)'}`, borderRadius: 14, padding: 14, cursor: selectedId ? 'default' : 'pointer' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 700, flex: 1, minWidth: 0 }}>{a.label}</span>
+              {a.id === accounts.find(x => !(x as { needsRelogin?: boolean }).needsRelogin && ((x as { cooldownUntil?: number }).cooldownUntil ?? 0) <= Date.now())?.id && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'rgba(124,58,237,.14)', color: '#7c3aed', fontWeight: 700 }}>使用中</span>}
               <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{siteOf(a.site).name}</span>
               {a.needsRelogin && <span style={{ fontSize: 11, color: '#dc2626', fontWeight: 700 }}>需重新登录</span>}
               {a.cooldownUntil && a.cooldownUntil > Date.now() && <span style={{ fontSize: 11, color: '#d97706', fontWeight: 700 }}>冷却中</span>}

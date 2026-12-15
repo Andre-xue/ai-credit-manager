@@ -1,6 +1,6 @@
 import { encryptLocalSecret, decryptStoredSecret, isLegacyCipher, migrateCipherValue } from './deviceKey'
 import {
-  loadPoolStrategy, nextRoundRobinCursor, stickyAccountFor, bindStickyAccount,
+  effectivePoolStrategy, nextRoundRobinCursor, stickyAccountFor, bindStickyAccount,
   parseCreditPackages, classifyPoolError, parseRateLimitReset, sanitizePoolMessages,
   orderByStrategy, planKeepalive, recordPoolUsage, type CreditSummary,
 } from './poolCore'
@@ -481,7 +481,7 @@ export async function poolChat(
     model = models[0]?.id ?? ''
   }
   if (!model) throw new Error('拿不到 WorkBuddy 的模型目录（账号可能未登录或目录接口变更）')
-  const strategy = loadPoolStrategy()
+  const strategy = effectivePoolStrategy('workbuddy')
   const { ready, resting } = orderByStrategy(metas, readPoolState(), {
     strategy, model, now: Date.now(),
     stickyId: opts?.conversationKey ? stickyAccountFor(opts.conversationKey) : undefined,

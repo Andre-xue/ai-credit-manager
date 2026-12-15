@@ -1,3 +1,4 @@
+import { orderAccountsByStrategy } from './poolCore'
 import { encryptLocalSecret, decryptStoredSecret } from './deviceKey'
 import { httpCall, parseJson } from './checkin'
 import { isNativeApp } from './openExternal'
@@ -453,7 +454,7 @@ export async function marvisChat(
   const accounts = listMarvisAccounts().filter(a => !a.needsRelogin)
   if (!accounts.length) throw new Error('Marvis 账号池是空的，先到 AI 账户池添加 Marvis 账号')
   const now = Date.now()
-  const ordered = [...accounts].sort((a, b) => (a.cooldownUntil ?? 0) - (b.cooldownUntil ?? 0))
+  const ordered = orderAccountsByStrategy(accounts, 'marvis', a => ({ avail: a.wallet?.avail, resetAt: a.wallet?.resetAt }))
   let lastError = ''
   for (const meta of ordered) {
     if ((meta.cooldownUntil ?? 0) > now && ordered.some(a => (a.cooldownUntil ?? 0) <= now)) continue

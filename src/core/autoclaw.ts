@@ -1,3 +1,4 @@
+import { orderAccountsByStrategy } from './poolCore'
 import { encryptLocalSecret, decryptStoredSecret } from './deviceKey'
 import { httpCall, parseJson } from './checkin'
 import { md5Hex } from './marvis'
@@ -362,7 +363,7 @@ export async function autoclawChat(
   const accounts = listAutoclawAccounts().filter(a => !a.needsRelogin)
   if (!accounts.length) throw new Error('AutoClaw 账号池是空的，先到 AI 账户池添加 AutoClaw 账号')
   const now = Date.now()
-  const ordered = [...accounts].sort((a, b) => (a.cooldownUntil ?? 0) - (b.cooldownUntil ?? 0))
+  const ordered = orderAccountsByStrategy(accounts, 'autoclaw', a => ({ avail: a.wallet?.total }))
   let lastError = ''
   for (const meta of ordered) {
     if ((meta.cooldownUntil ?? 0) > now && ordered.some(a => (a.cooldownUntil ?? 0) <= now)) continue
