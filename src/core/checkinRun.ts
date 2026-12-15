@@ -2,7 +2,7 @@ import {
   hasCheckinCred, loadCheckinCred, getCheckinStatus, claimCheckin,
   getWorkbuddyStatus, claimWorkbuddy, getMinimaxStatus, claimMinimax,
 } from './checkin'
-import { listPoolMeta, poolCredBox, migrateLegacyWorkbuddyCred, poolAccountStatuses } from './wbPool'
+import { listPoolMeta, poolCredBox, migrateLegacyWorkbuddyCred, poolAccountStatuses, getPoolState } from './wbPool'
 import { listMmMeta, mmCredBox, migrateLegacyMinimaxCred, mmAccountStatuses } from './mmPool'
 import { getPlatformEnabled, platformMeta, TOKEN_PLATFORM_IDS } from './checkinPlatforms'
 import { listTokenMeta, loadTokenSecret, hasAnyTokenAccounts } from './tokenPool'
@@ -10,6 +10,7 @@ import { getTokenStatus, claimToken } from './tokenCheckin'
 import { getBiometricPassword } from './crypto'
 import { hasLegacyOperationalCreds } from './credMigration'
 import { writePref } from './localStore'
+import { accountAutoEnabled, accountDisabled } from './accountSettings'
 
 /**
  * 一键签到 / 自动签到（v0.1.362）：把所有已连接来源（MiniMax 单账号 + WorkBuddy
@@ -66,6 +67,36 @@ export function setAutoCheckinEnabled(v: boolean): void {
   writePref(AUTO_KEY, v ? '1' : '0')
 }
 
+/** 每日调度时间（656 统一设置页）：到点后打开 App / tick 才跑自动签到。
+ * 默认 00:05 ≈ 既有「打开 App 就跑」，不改变老用户行为；可选时点与预览一致。 */
+export const CHECKIN_SCHEDULE_TIMES = ['00:05', '08:00', '09:00', '12:00'] as const
+const SCHEDULE_KEY = 'acm.checkin.scheduleTime.v1'
+export function getCheckinScheduleTime(): string {
+  try {
+    const v = localStorage.getItem(SCHEDULE_KEY)
+    return (CHECKIN_SCHEDULE_TIMES as readonly string[]).includes(v ?? '') ? v! : '00:05'
+  } catch { return '00:05' }
+}
+export function setCheckinScheduleTime(v: string): void {
+  if ((CHECKIN_SCHEDULE_TIMES as readonly string[]).includes(v)) writePref(SCHEDULE_KEY, v)
+}
+/** 现在是否已到今日调度时间（本地时区） */
+export function checkinScheduleDue(now = new Date(), time = getCheckinScheduleTime()): boolean {
+  const [h, m] = time.split(':').map(Number)
+  return now.getHours() * 60 + now.getMinutes() >= h * 60 + m
+}
+
+/**
+ * 每账号是否参与批量/自动签到（656）：停用跳过；自动化开关每账号一份，
+ * 没单独设过继承现平台开关值。逐个账号的手动签到不受影响（不走这里）。
+ */
+export function accountCheckinEnabled(platform: string, accountId: string): boolean {
+  if (accountDisabled(platform, accountId)) return false
+  if (platform === 'workbuddy' && getPoolState()[accountId]?.disabled) return false
+  return accountAutoEnabled(platform, accountId, 'checkin',
+    getPlatformEnabled(platform as Parameters<typeof getPlatformEnabled>[0]))
+}
+
 /**
  * 自动签到取密码（v0.1.421）：会话密码优先；锁定时会话密码是 ''（不是 null），
  * 必须用 `||` 而非 `??` 落到指纹副本——`'' ?? copy` 仍是 ''，372「锁定也能签」
@@ -83,7 +114,7 @@ export type AutoCheckinTickResult = 'ran' | 'skipped-disabled' | 'skipped-nosour
  * 通知只在保险箱已解锁时弹（锁定时用指纹副本静默签，不弹通知），与旧行为一致。
  */
 export async function autoCheckinTick(sessionPwd: string, notify?: (msg: string) => void): Promise<AutoCheckinTickResult> {
-  if (!getAutoCheckinEnabled()) return 'skipped-disabled'
+  if (!getAutoCheckinEnabled() || !checkinScheduleDue()) return 'skipped-disabled'
   if (!hasCheckinSources()) return 'skipped-nosource'
   if (checkinRunIsToday(readLastCheckinRun())) return 'skipped-today'
   const pwd = resolveAutoCheckinPassword(sessionPwd)
@@ -161,7 +192,8 @@ export async function runAllCheckins(pwd?: string): Promise<CheckinRun> {
 
   const items: CheckinRunItem[] = []
   // MiniMax 多账号（平台开关关掉时批量签到跳过该平台）
-  if (getPlatformEnabled('minimax')) for (const meta of listMmMeta()) {
+  for (const meta of listMmMeta()) {
+    if (!accountCheckinEnabled('minimax', meta.id)) continue
     const box = mmCredBox(meta.id, pwd)
     const label = `MiniMax · ${meta.label}`
     try {
@@ -194,7 +226,8 @@ export async function runAllCheckins(pwd?: string): Promise<CheckinRun> {
       items.push({ label: 'MiniMax Code', outcome: 'error', message: e instanceof Error ? e.message : '签到失败' })
     }
   }
-  if (getPlatformEnabled('workbuddy')) for (const meta of listPoolMeta()) {
+  for (const meta of listPoolMeta()) {
+    if (!accountCheckinEnabled('workbuddy', meta.id)) continue
     const box = poolCredBox(meta.id, pwd)
     const label = `WorkBuddy · ${meta.label}`
     try {
@@ -213,9 +246,9 @@ export async function runAllCheckins(pwd?: string): Promise<CheckinRun> {
   }
   // 令牌类平台（豆包 / 灵犀 / DuMate / 小浣熊 / 天翼 AI / Qoder 等）
   for (const pid of TOKEN_PLATFORM_IDS) {
-    if (!getPlatformEnabled(pid)) continue
     const meta0 = platformMeta(pid)
     for (const meta of listTokenMeta(pid)) {
+      if (!accountCheckinEnabled(pid, meta.id)) continue
       const label = `${meta0.name} · ${meta.label}`
       try {
         const secret = await loadTokenSecret(pid, meta.id, pwd)

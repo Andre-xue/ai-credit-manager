@@ -1,5 +1,6 @@
 import { httpCall, parseJson, type CheckinCred } from './checkin'
-import { listPoolMeta, poolCredBox } from './wbPool'
+import { listPoolMeta, poolCredBox, getPoolState } from './wbPool'
+import { accountAutoEnabled, accountDisabled } from './accountSettings'
 import { writePref } from './localStore'
 
 /**
@@ -67,6 +68,21 @@ export function togglePointsJobSettings(s: PointsAutoSettings, job: PointsJob, o
 export function savePointsSettings(s: PointsAutoSettings): void {
   writePref(SETTINGS_KEY, JSON.stringify(s))
   try { window.dispatchEvent(new CustomEvent(POINTS_AUTO_EVENT)) } catch { /* 忽略 */ }
+}
+
+/**
+ * 每账号任务开关（656）：没单独设过继承现平台开关值，设过后只影响这个号；
+ * 停用账号不跑；任务奖励没确认风险恒关（风险门不因下沉而绕过）。
+ */
+export function accountJobEnabled(accountId: string, job: PointsJob, settings = readPointsSettings()): boolean {
+  if (accountDisabled('workbuddy', accountId) || getPoolState()[accountId]?.disabled) return false
+  if (job === 'tasks' && !settings.tasksRiskAck) return false
+  return accountAutoEnabled('workbuddy', accountId, job, settings.enabled[job])
+}
+
+/** 某项任务是否有任一账号开启（调度 due 判断用：单账号开也该跑） */
+export function anyAccountJobEnabled(job: PointsJob, settings = readPointsSettings()): boolean {
+  return listPoolMeta().some(m => accountJobEnabled(m.id, job, settings))
 }
 
 // ---------------- 收益账本（今日按来源 + 累计） ----------------
@@ -531,7 +547,8 @@ export interface PointsRunResult { job: PointsJob; entries: PointsLedgerEntry[];
 
 /** 跑一轮某项（全部池账号，间隔 800ms，单号失败不中断）；结果入账本 */
 export async function runPointsJob(job: PointsJob, pwd?: string): Promise<PointsRunResult> {
-  const metas = listPoolMeta()
+  // 只跑开启了这一项的账号（656 每账号一份开关）；手动立即运行同口径
+  const metas = listPoolMeta().filter(m => accountJobEnabled(m.id, job))
   const entries: PointsLedgerEntry[] = []
   const name = POINTS_JOBS.find(j => j.id === job)?.name ?? job
   for (const meta of metas) {
@@ -559,7 +576,11 @@ let tickRunning = false
 export async function pointsAutoTick(pwd?: string, notify?: (msg: string) => void): Promise<string[]> {
   if (tickRunning) return []
   const settings = readPointsSettings()
-  const due = duePointsJobs(settings, consumedSlotsToday(), shanghaiHour())
+  const effective: PointsAutoSettings = {
+    ...settings,
+    enabled: Object.fromEntries(POINTS_JOBS.map(j => [j.id, anyAccountJobEnabled(j.id, settings)])) as Record<PointsJob, boolean>,
+  }
+  const due = duePointsJobs(effective, consumedSlotsToday(), shanghaiHour())
   if (!due.length || !listPoolMeta().length) return []
   tickRunning = true
   try {

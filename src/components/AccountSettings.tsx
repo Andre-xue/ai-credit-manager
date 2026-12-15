@@ -1,0 +1,303 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { X } from 'lucide-react'
+import { MiniToggle } from './PlatformDetail'
+import {
+  accountDisplayName, loadPinnedCurrent, loadRemarkName, savePinnedCurrent, saveRemarkName,
+} from '../core/poolCore'
+import {
+  accountAutoEnabled, accountDisabled, clearAccountSetting, setAccountAuto, setAccountDisabled,
+} from '../core/accountSettings'
+import { getPlatformEnabled, type CheckinPlatformId } from '../core/checkinPlatforms'
+import {
+  POINTS_JOBS, accountJobEnabled, readPointsSettings, savePointsSettings, type PointsJob,
+} from '../core/pointsAuto'
+import { t } from '../core/i18n'
+
+/**
+ * 账号卡 + 账号设置小窗（v0.1.656 设置下沉，预览定版）：
+ * 卡面顺序固定 备注名（大、优先、长名换行不截断）→ 原账号名 → 状态 →
+ * 积分 → 签到状态一行 → 操作；点「账号设置」弹出小窗（桌面居中、
+ * 手机底部抽屉，遮罩/×/Esc 关闭），备注名/留底积分/设为当前/
+ * 自动化开关（每账号一份）/启用停用/移除都在窗内。
+ */
+
+export interface AutoItem {
+  id: string
+  name: string
+  on: boolean
+  onToggle: (v: boolean) => void
+  /** 开启前需风险确认（如 WorkBuddy 任务奖励）：点开先出确认块 */
+  needsConfirm?: boolean
+  confirmText?: string
+  onConfirm?: () => void
+}
+
+/** 签到类平台的每账号自动化开关：默认继承现平台开关值 */
+export function checkinAutoItem(platform: CheckinPlatformId, accountId: string, onChange: () => void): AutoItem {
+  return {
+    id: 'checkin',
+    name: platform === 'doubao' ? t('每日领取') : t('每日签到'),
+    on: accountAutoEnabled(platform, accountId, 'checkin', getPlatformEnabled(platform)),
+    onToggle: v => { setAccountAuto(platform, accountId, 'checkin', v); onChange() },
+  }
+}
+
+/** WorkBuddy 五项（每日签到 + 四项积分任务），每账号一份，任务奖励风险门保留 */
+export function workbuddyAutoItems(accountId: string, onChange: () => void): AutoItem[] {
+  const settings = readPointsSettings()
+  const items: AutoItem[] = [checkinAutoItem('workbuddy', accountId, onChange)]
+  for (const j of POINTS_JOBS) {
+    items.push({
+      id: j.id,
+      name: t(j.name),
+      on: accountJobEnabled(accountId, j.id, settings),
+      needsConfirm: j.id === 'tasks' && !settings.tasksRiskAck,
+      confirmText: t('任务奖励靠事件链模拟客户端行为打分，收益最大、风控风险也最高，代价是账号本身。确认开启？'),
+      onConfirm: () => {
+        savePointsSettings({ ...readPointsSettings(), tasksRiskAck: true })
+        setAccountAuto('workbuddy', accountId, 'tasks', true)
+        onChange()
+      },
+      onToggle: (v: boolean) => { setAccountAuto('workbuddy', accountId, j.id as PointsJob, v); onChange() },
+    })
+  }
+  return items
+}
+
+export interface AccountSettingsProps {
+  platform: string
+  accountId: string
+  /** 原账号名（备注为空时卡面显示它） */
+  defaultName: string
+  /** 原账号名副行（登录方式/openid 尾号等） */
+  origin?: string
+  automation?: AutoItem[]
+  /** 留底积分（余额型池平台才传；不传不显示这一行） */
+  reserve?: { value: number | undefined; onChange: (v: number | undefined) => void }
+  /** 设为当前（池平台传 true） */
+  showPin?: boolean
+  /** 停用状态（缺省走每账号设置存储；WorkBuddy 同步池状态由调用方接管） */
+  disabled?: boolean
+  onDisabledChange?: (v: boolean) => void
+  onRemove: () => void
+  removeConfirmText?: string
+  /** 任一设置变更后通知父级刷新 */
+  onChange: () => void
+}
+
+const RESERVE_PRESETS = [500, 1000, 5000]
+
+function AccountSettingsModal(props: AccountSettingsProps & { onClose: () => void }) {
+  const { platform, accountId, defaultName, origin, automation, reserve, showPin, onRemove, onChange, onClose } = props
+  const [remark, setRemark] = useState(() => loadRemarkName(platform, accountId) ?? '')
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [confirmItem, setConfirmItem] = useState<AutoItem | null>(null)
+  const [customReserve, setCustomReserve] = useState(
+    () => !!reserve?.value && !RESERVE_PRESETS.includes(reserve.value))
+  const disabled = props.disabled ?? accountDisabled(platform, accountId)
+  const pinned = loadPinnedCurrent(platform) === accountId
+  const display = accountDisplayName(platform, accountId, defaultName)
+  const remarkRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  useEffect(() => {
+    const ta = remarkRef.current
+    if (ta) { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight}px` }
+  }, [remark])
+
+  const saveRemark = () => { saveRemarkName(platform, accountId, remark); onChange() }
+  const toggleDisabled = (v: boolean) => {
+    if (props.onDisabledChange) props.onDisabledChange(v)
+    else setAccountDisabled(platform, accountId, v)
+    onChange()
+  }
+
+  return (
+    <div className="acct-modal-backdrop" onClick={onClose}>
+      <div className="acct-modal" role="dialog" aria-modal="true"
+        aria-label={`${t('账号设置')} · ${display}`} onClick={e => e.stopPropagation()}>
+        <div className="acct-set-head">
+          <div className="acct-set-head-text">
+            <div className="acct-set-title">{t('账号设置')}</div>
+            <div className="acct-set-sub">{display}{origin ? ` · ${origin}` : ''}</div>
+          </div>
+          <button type="button" className="acct-modal-close" aria-label={t('关闭账号设置')} onClick={onClose}>
+            <X size={17} />
+          </button>
+        </div>
+
+        <div className="set-row">
+          <span className="set-label">{t('备注名')}</span>
+          <span className="set-ctl">
+            <textarea ref={remarkRef} className="input" rows={1} maxLength={30}
+              aria-label={t('备注名')} placeholder={defaultName} value={remark}
+              onChange={e => setRemark(e.target.value)} />
+            <button type="button" className="btn sm" onClick={saveRemark}>{t('保存')}</button>
+          </span>
+        </div>
+
+        {reserve && (
+          <div className="set-row">
+            <span className="set-label">{t('留底积分')}</span>
+            <span className="set-ctl">
+              <select className="input" aria-label={t('留底积分')}
+                value={customReserve ? 'custom' : String(reserve.value ?? '')}
+                onChange={e => {
+                  if (e.target.value === 'custom') { setCustomReserve(true); return }
+                  setCustomReserve(false)
+                  reserve.onChange(e.target.value ? Number(e.target.value) : undefined)
+                  onChange()
+                }}>
+                <option value="">{t('不限')}</option>
+                {RESERVE_PRESETS.map(v => <option key={v} value={v}>{v.toLocaleString()}</option>)}
+                <option value="custom">{t('自定义…')}</option>
+              </select>
+              {customReserve && (
+                <input className="input" type="number" min={0} style={{ width: 110 }}
+                  aria-label={t('留底积分')} placeholder={t('不限')}
+                  defaultValue={reserve.value ?? ''}
+                  onBlur={e => {
+                    const v = Number(e.target.value)
+                    reserve.onChange(v > 0 ? v : undefined)
+                    onChange()
+                  }} />
+              )}
+            </span>
+          </div>
+        )}
+
+        {showPin && (
+          <div className="set-row">
+            <span className="set-label">{t('当前账号')}</span>
+            <span className="set-ctl">
+              {pinned ? (<>
+                <span className="pinned-note">{t('已固定为当前')}</span>
+                <button type="button" className="btn sm"
+                  onClick={() => { savePinnedCurrent(platform, null); onChange() }}>{t('取消固定')}</button>
+              </>) : (
+                <button type="button" className="btn sm"
+                  onClick={() => { savePinnedCurrent(platform, accountId); onChange() }}>{t('设为当前')}</button>
+              )}
+            </span>
+          </div>
+        )}
+
+        {!!automation?.length && (
+          <div className="set-row">
+            <span className="set-label">{t('自动化')}</span>
+            <span className="set-ctl">
+              <span className="auto-pills">
+                {automation.map(it => (
+                  <span key={it.id} className="auto-pill">{it.name}
+                    <MiniToggle label={it.name} checked={it.on} onChange={v => {
+                      if (v && it.needsConfirm) { setConfirmItem(it); return }
+                      it.onToggle(v)
+                    }} />
+                  </span>
+                ))}
+              </span>
+            </span>
+          </div>
+        )}
+        {confirmItem && (
+          <div className="acct-confirm">
+            {confirmItem.confirmText}
+            <div className="row">
+              <button type="button" className="btn sm primary"
+                onClick={() => { confirmItem.onConfirm?.(); setConfirmItem(null) }}>{t('确认开启')}</button>
+              <button type="button" className="btn sm ghost" onClick={() => setConfirmItem(null)}>{t('取消')}</button>
+            </div>
+          </div>
+        )}
+
+        <div className="set-row">
+          <span className="set-label">{t('启用')}</span>
+          <span className="set-ctl">
+            <MiniToggle label={t('启用账号')} checked={!disabled} onChange={v => toggleDisabled(!v)} />
+          </span>
+        </div>
+
+        <div className="set-row">
+          <span className="set-label" />
+          <span className="set-ctl">
+            <button type="button" className="btn sm danger" onClick={() => setConfirmRemove(true)}>
+              {t('移除账号')}
+            </button>
+          </span>
+        </div>
+        {confirmRemove && (
+          <div className="acct-confirm">
+            {props.removeConfirmText ?? t('移除「{name}」？只从魔方移除，不影响平台账号本身。', { name: display })}
+            <div className="row">
+              <button type="button" className="btn sm danger" onClick={() => {
+                clearAccountSetting(platform, accountId)
+                if (loadPinnedCurrent(platform) === accountId) savePinnedCurrent(platform, null)
+                onRemove()
+                onClose()
+              }}>{t('确认移除')}</button>
+              <button type="button" className="btn sm ghost" onClick={() => setConfirmRemove(false)}>{t('取消')}</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export type AccountStatusKind = 'use' | 'ok' | 'warn' | 'off' | 'idle'
+
+/** 全平台统一账号卡：备注优先、文字完整不截断、状态一行、操作清爽 */
+export function AccountCard(props: AccountSettingsProps & {
+  avatar: string
+  avatarColor: string
+  status: string
+  statusKind?: AccountStatusKind
+  current?: boolean
+  quota?: ReactNode
+  resetLine?: ReactNode
+  signLine?: ReactNode
+  signBad?: boolean
+  signIdle?: boolean
+  /** 卡面主操作（签到/刷新额度/重新登录等），账号设置按钮自动在前 */
+  actions?: ReactNode
+  extra?: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const disabled = props.disabled ?? accountDisabled(props.platform, props.accountId)
+  const display = accountDisplayName(props.platform, props.accountId, props.defaultName)
+  return (
+    <article className={`acct-card${props.current && !disabled ? ' current' : ''}${disabled ? ' off' : ''}`}>
+      <div className="acct-top">
+        <div className="acct-avatar" style={{ background: props.avatarColor }}>{props.avatar}</div>
+        <div className="acct-names">
+          <div className="acct-remark">{display}</div>
+          {props.origin && <div className="acct-origin">{props.origin}</div>}
+        </div>
+        <span className={`acct-status ${disabled ? 'off' : props.statusKind ?? 'idle'}`}>
+          {disabled ? t('已停用') : props.status}
+        </span>
+      </div>
+      {props.quota && <div className="acct-quota">{props.quota}</div>}
+      {props.resetLine && <div className="acct-reset">{props.resetLine}</div>}
+      {props.signLine && (
+        <div className={`acct-signline${props.signBad ? ' bad' : props.signIdle ? ' idle' : ''}`}>
+          <span className="sdot" />{props.signLine}
+        </div>
+      )}
+      {props.extra}
+      <div className="acct-actions">
+        <button type="button" className="btn sm expand-btn" aria-haspopup="dialog" aria-expanded={open}
+          onClick={() => setOpen(true)}>
+          {t('账号设置')}
+        </button>
+        {props.actions}
+      </div>
+      {open && <AccountSettingsModal {...props} onClose={() => setOpen(false)} />}
+    </article>
+  )
+}

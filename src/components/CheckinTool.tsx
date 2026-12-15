@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarCheck, ChevronDown, KeyRound, Loader2, LogOut, RefreshCw, Sparkles, UserPlus } from 'lucide-react'
+import { CalendarCheck, ChevronDown, KeyRound, Loader2, RefreshCw, UserPlus } from 'lucide-react'
 import { ToolShell } from './WorkshopView'
 import { LegacyMigrationBanner } from './LegacyMigrationBanner'
 import { PlatformIcon } from './PlatformIcon'
@@ -10,20 +10,20 @@ import {
   type MinimaxDeviceFlow,
 } from '../core/checkin'
 import {
-  migrateLegacyWorkbuddyCred, poolAccountStatuses, poolClaimOne, listPoolMeta,
+  migrateLegacyWorkbuddyCred, poolAccountStatuses, poolClaimOne, listPoolMeta, removePoolAccount,
   type PoolAccountStatus,
 } from '../core/wbPool'
 import {
   migrateLegacyMinimaxCred, listMmMeta, addMmAccount, removeMmAccount,
   mmAccountStatuses, mmClaimOne, type MmAccountStatus,
 } from '../core/mmPool'
-import { getAutoCheckinEnabled, setAutoCheckinEnabled, readLastCheckinRun, summarizeCheckinRun, recordCheckinOutcome, clearLastCheckinRun, AUTO_KEY, type CheckinRun } from '../core/checkinRun'
-import { getPlatformEnabled, setPlatformEnabled, platformMeta, TOKEN_PLATFORM_IDS, type CheckinPlatformId } from '../core/checkinPlatforms'
+import { getAutoCheckinEnabled, readLastCheckinRun, summarizeCheckinRun, recordCheckinOutcome, clearLastCheckinRun, type CheckinRun } from '../core/checkinRun'
+import { platformMeta, TOKEN_PLATFORM_IDS, type CheckinPlatformId } from '../core/checkinPlatforms'
 import { CHECKIN_TAB_LABELS, checkinTabCategories, visibleCheckinTabs, readSavedCheckinTab, saveCheckinTab, resolveCheckinTab, type CheckinRegionFilter } from '../core/checkinTabs'
 import { listTokenMeta, addTokenAccount, upsertTokenAccount, removeTokenAccount, loadTokenSecret, exportTokenCredentials, importTokenCredentials, type TokenAccountMeta } from '../core/tokenPool'
 import { captureCheckinCredential, checkinLoginSupported } from '../core/checkinLogin'
 import { t } from '../core/i18n'
-import { AccountRemarkName } from './AccountRemarkName'
+import { AccountCard, checkinAutoItem, workbuddyAutoItems } from './AccountSettings'
 import { saveExportFile } from '../core/saveFile'
 import { getTokenStatus, claimToken } from '../core/tokenCheckin'
 import type { CheckinStatus } from '../core/checkin'
@@ -33,23 +33,12 @@ import type { CheckinStatus } from '../core/checkin'
  * 488 账号池管理从工坊迁入本页做大页签）：两个平台都是多账号——逐个查状态、
  * 可逐个签或全部签。凭据加密只存本机（470 起运营凭据走设备本地密钥）。
  */
-function JellyToggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  const [anim, setAnim] = useState<'on' | 'off' | null>(null)
-  const prev = useRef(checked)
-  useEffect(() => {
-    if (prev.current !== checked) {
-      setAnim(checked ? 'on' : 'off')
-      prev.current = checked
-      const t = window.setTimeout(() => setAnim(null), 360)
-      return () => window.clearTimeout(t)
-    }
-  }, [checked])
-  return (
-    <button role="switch" aria-checked={checked} onClick={() => onChange(!checked)}
-      className={`jelly-toggle ${checked ? 'is-on' : ''}`} aria-label={checked ? '关闭' : '开启'}>
-      <span className={`jelly-dot ${anim ? `anim-${anim}` : (checked ? 'static-on' : 'static-off')}`} />
-    </button>
-  )
+const PLATFORM_AVATAR: Record<string, { short: string; color: string }> = {
+  workbuddy: { short: 'W', color: '#5b8def' }, minimax: { short: 'M', color: '#c0272d' },
+  doubao: { short: '豆', color: '#4a7dd4' }, teleagent: { short: '天', color: '#d6455b' },
+  lingxi: { short: 'W', color: '#e03e2d' }, dumate: { short: '百', color: '#306eff' },
+  xiaohuanxiong: { short: '小', color: '#7a5af8' }, 'qoder-cn': { short: 'Q', color: '#3c404c' },
+  'qoder-intl': { short: 'Q', color: '#3c404c' },
 }
 
 /** 平台使用说明：默认折叠，点开看凭据怎么拿、怎么用 */
@@ -76,7 +65,6 @@ interface TokenRow { meta: TokenAccountMeta; status: CheckinStatus | null; error
  * onMetaChange：增删账号后通知父级刷新页签上的账号数。 */
 function TokenPlatformSection({ id, sessionPwd, notify, onMetaChange, bare }: { id: CheckinPlatformId; sessionPwd: string; notify: (m: string) => void; onMetaChange?: () => void; bare?: boolean }) {
   const meta = platformMeta(id)
-  const [enabled, setEnabled] = useState(() => getPlatformEnabled(id))
   const [rows, setRows] = useState<TokenRow[]>([])
   const [busy, setBusy] = useState('')
   // 全局忙碌登记（v0.1.474）：签到/添加等操作进行中登记，供更新安装等待避让
@@ -196,7 +184,7 @@ function TokenPlatformSection({ id, sessionPwd, notify, onMetaChange, bare }: { 
 
   return (
     <div style={{ marginTop: bare ? 0 : 16 }}>
-      {!bare && <PlatformGroupHead id={id} enabled={enabled} onToggle={v => { setEnabled(v); setPlatformEnabled(id, v); notify(v ? `${meta.name} 已加入自动签到` : `${meta.name} 已移出自动签到（批量签到会跳过）`) }} />}
+      {!bare && <PlatformGroupHead id={id} />}
       <div style={bare ? undefined : { border: '1px solid var(--border)', borderRadius: 14, padding: '14px 16px', background: 'var(--panel)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: bare ? 'flex-end' : undefined }}>
           {!bare && <PlatformIcon id={id} />}
@@ -240,30 +228,41 @@ function TokenPlatformSection({ id, sessionPwd, notify, onMetaChange, bare }: { 
         )}
 
         {(bare || showList) && rows.length > 0 && (
-          <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 12 }}>
+          <div className="acct-cards" style={{ marginTop: 10 }}>
             {rows.map(r => (
-              <div key={r.meta.id} style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 14, border: '1px solid var(--border)', borderRadius: 16, background: 'var(--panel, transparent)' }}>
-                <span style={{ flexShrink: 0, fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'var(--panel-2)', color: r.error ? 'var(--danger, #d33)' : r.status?.state === 'claimable' ? 'var(--accent, #6c5ce7)' : 'var(--text-3)' }}>
-                  {r.error ? '异常' : r.status?.state === 'claimable' ? '待签到' : r.status?.state === 'claimed' ? '已签 ✓' : r.status?.state === 'unavailable' ? '不可签' : '…'}
-                </span>
-                <AccountRemarkName platform={id} accountId={r.meta.id} defaultName={r.meta.label} fontSize={15} onChange={() => setRows(rs => [...rs])} />
-                <span style={{ fontSize: 12.5, color: r.error ? 'var(--danger, #d33)' : 'var(--text-3)' }}>
-                  {r.error ? r.error : r.status ? <><Sparkles size={11} style={{ verticalAlign: -1 }} /> {r.status.message}{typeof r.status.balance === 'number' ? ` · 余额 ${Math.round(r.status.balance)}` : ''}</> : '状态加载中…'}
-                </span>
-                {r.status?.state === 'claimable' && (
-                  <button className="btn sm primary" style={{ marginLeft: 'auto', flexShrink: 0 }} disabled={busy === `claim:${r.meta.id}`} onClick={() => void claimOne(r)}>
-                    {busy === `claim:${r.meta.id}` ? <Loader2 size={14} className="spin" /> : <CalendarCheck size={14} />} 签到{r.status.points ? ` +${r.status.points}` : ''}
-                  </button>
-                )}
-                {r.error && checkinLoginSupported(id) && (
-                  <button className="btn sm primary" style={{ marginLeft: 'auto', flexShrink: 0 }} disabled={busy === `relogin:${r.meta.id}`} onClick={() => void loginCapture(r)}>
-                    {busy === `relogin:${r.meta.id}` ? <Loader2 size={14} className="spin" /> : <KeyRound size={14} />} {t('重新登录')}
-                  </button>
-                )}
-                <button className="btn sm ghost" style={{ flexShrink: 0, marginLeft: r.status?.state === 'claimable' || (r.error && checkinLoginSupported(id)) ? 0 : 'auto' }} onClick={() => { removeTokenAccount(id, r.meta.id); onMetaChange?.(); void refresh(); notify('已移除该账号（本机凭据已删除）') }}>
-                  <LogOut size={14} /> 移除
-                </button>
-              </div>
+              <AccountCard key={r.meta.id}
+                platform={id} accountId={r.meta.id} defaultName={r.meta.label}
+                origin={t('{platform}账号', { platform: meta.name })}
+                avatar={PLATFORM_AVATAR[id]?.short ?? meta.name.slice(0, 1)}
+                avatarColor={PLATFORM_AVATAR[id]?.color ?? '#7c3aed'}
+                status={r.error ? t('异常') : r.status?.state === 'claimable' ? t('待签到')
+                  : r.status?.state === 'claimed' ? t('已签 ✓') : r.status?.state === 'unavailable' ? t('不可签') : '…'}
+                statusKind={r.error ? 'warn' : r.status?.state === 'claimed' ? 'ok' : 'idle'}
+                automation={[checkinAutoItem(id, r.meta.id, () => setRows(rs => [...rs]))]}
+                quota={typeof r.status?.balance === 'number'
+                  ? <span className="big">{t('余额')} <b>{Math.round(r.status.balance).toLocaleString()}</b> {meta.unit}</span>
+                  : undefined}
+                signLine={r.error ?? (r.status ? r.status.message : t('状态加载中…'))}
+                signBad={!!r.error}
+                signIdle={!r.error && !r.status}
+                actions={<>
+                  {r.status?.state === 'claimable' && (
+                    <button className="btn sm primary" disabled={busy === `claim:${r.meta.id}`}
+                      onClick={() => void claimOne(r)}>
+                      {busy === `claim:${r.meta.id}` ? <Loader2 size={14} className="spin" /> : <CalendarCheck size={14} />}
+                      {t('签到')}{r.status.points ? ` +${r.status.points}` : ''}
+                    </button>
+                  )}
+                  {r.error && checkinLoginSupported(id) && (
+                    <button className="btn sm primary" disabled={busy === `relogin:${r.meta.id}`}
+                      onClick={() => void loginCapture(r)}>
+                      {busy === `relogin:${r.meta.id}` ? <Loader2 size={14} className="spin" /> : <KeyRound size={14} />} {t('重新登录')}
+                    </button>
+                  )}
+                </>}
+                onRemove={() => { removeTokenAccount(id, r.meta.id); onMetaChange?.(); void refresh(); notify(t('已移除该账号（本机凭据已删除）')) }}
+                onChange={() => setRows(rs => [...rs])}
+              />
             ))}
           </div>
         )}
@@ -275,15 +274,12 @@ function TokenPlatformSection({ id, sessionPwd, notify, onMetaChange, bare }: { 
   )
 }
 
-/** 平台分组头：区域 · 分类 + 该平台的自动签到开关（关掉后批量签到跳过它） */
-function PlatformGroupHead({ id, enabled, onToggle }: { id: CheckinPlatformId; enabled: boolean; onToggle: (v: boolean) => void }) {
+/** 平台分组头：区域 · 分类（656 自动化开关下沉到每账号小窗，这里不再放开关） */
+function PlatformGroupHead({ id }: { id: CheckinPlatformId }) {
   const meta = platformMeta(id)
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '2px 4px 8px' }}>
       <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-2)', letterSpacing: 0.4 }}>{meta.regionLabel} · {meta.category}</span>
-      <span style={{ flex: 1 }} />
-      <span style={{ fontSize: 12.5, color: enabled ? 'var(--text-3)' : 'var(--danger, #d33)' }}>{enabled ? '自动签到' : '已关闭自动签到（批量签到会跳过）'}</span>
-      <JellyToggle checked={enabled} onChange={onToggle} />
     </div>
   )
 }
@@ -299,7 +295,6 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
   /** v0.1.611：签到中心并入积分自动化后，详情内嵌单平台签到区（无页签/标题） */
   onlyPlatform?: CheckinPlatformId
 }) {
-  const [autoOn, setAutoOn] = useState(() => getAutoCheckinEnabled())
   const [poolStatuses, setPoolStatuses] = useState<PoolAccountStatus[]>([])
   const [mmStatuses, setMmStatuses] = useState<MmAccountStatus[]>([])
   const [mmAuth, setMmAuth] = useState<{ authUrl: string; userCode: string } | null>(null)
@@ -325,8 +320,6 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
       : '签到记录已清空')
   }
   // v0.1.609：WorkBuddy 账号池页签整体迁到工坊「账号/签到」，本页只留签到本身
-  const [wbEnabled, setWbEnabled] = useState(() => getPlatformEnabled('workbuddy'))
-  const [mmEnabled, setMmEnabled] = useState(() => getPlatformEnabled('minimax'))
   const [busy, setBusy] = useState('')
   const [wbOpen, setWbOpen] = useState<boolean | null>(null)
   const [mmOpen, setMmOpen] = useState<boolean | null>(null)
@@ -384,7 +377,6 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'acm.checkin.lastRun.v1') onWake()
       // 菜单栏迷你窗里拨了自动签到开关 → 主页面实时跟上
-      if (e.key === AUTO_KEY) setAutoOn(getAutoCheckinEnabled())
     }
     window.addEventListener('focus', onWake)
     window.addEventListener('storage', onStorage)
@@ -491,17 +483,14 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
       {!onlyPlatform && (<div style={{ display: 'flex', alignItems: 'center', gap: 10, border: '1px solid var(--border)', borderRadius: 14, padding: '10px 16px', background: 'var(--panel)', marginBottom: 12 }}>
         <div style={{ flex: 1 }}>
           <b style={{ fontSize: 13.5 }}>自动签到</b>
-          <span style={{ fontSize: 12.5, color: 'var(--text-3)', marginLeft: 8 }}>开着时，App 运行中每天自动把所有账号签一遍（结果在菜单栏迷你窗能看到）；App 没运行则不会执行。</span>
+          <span style={{ fontSize: 12.5, color: 'var(--text-3)', marginLeft: 8 }}>在账号/签到主页右上角「设置」里调度；每个账号的开关在账号设置小窗里。</span>
         </div>
-        <button className="btn sm" onClick={() => { const v = !autoOn; setAutoOn(v); setAutoCheckinEnabled(v); notify(v ? '自动签到已开启' : '自动签到已关闭') }}>
-          {autoOn ? '已开启' : '已关闭'}
-        </button>
       </div>)}
 
       {!onlyPlatform && lastRun && (
         <div style={{ marginBottom: 12, border: '1px solid var(--border)', borderRadius: 12, padding: '10px 14px', background: 'var(--panel)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--text-3)' }}>
-            <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <span style={{ flex: 1, overflowWrap: 'anywhere' }}>
               最近一次签到：{new Date(lastRun.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {summarizeCheckinRun(lastRun)}
             </span>
             <button className="btn sm ghost" style={{ flexShrink: 0 }} onClick={() => setRunOpen(!runOpen)}>{runOpen ? '收起' : '看明细'}</button>
@@ -544,7 +533,7 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
                           {g.items.map((it, i) => (
                             <div key={i} style={{ display: 'flex', gap: 7, fontSize: 12.5, alignItems: 'baseline' }}>
                               <span style={{ flexShrink: 0 }}>{it.outcome === 'claimed' ? '✅' : it.outcome === 'already' ? '✓' : '⚠️'}</span>
-                              <span style={{ color: 'var(--text-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.label.includes(' · ') ? it.label.split(' · ').slice(1).join(' · ') : '账号'}</span>
+                              <span style={{ color: 'var(--text-3)', overflowWrap: 'anywhere' }}>{it.label.includes(' · ') ? it.label.split(' · ').slice(1).join(' · ') : '账号'}</span>
                               <span style={{ marginLeft: 'auto', whiteSpace: 'nowrap', color: it.outcome === 'error' ? 'var(--danger, #d33)' : 'var(--text-2, inherit)' }}>{it.message}</span>
                             </div>
                           ))}
@@ -619,7 +608,7 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
 
       {/* WorkBuddy：账号池 */}
       {effectiveTab === 'workbuddy' && (<>
-      {!onlyPlatform && <PlatformGroupHead id="workbuddy" enabled={wbEnabled} onToggle={v => { setWbEnabled(v); setPlatformEnabled('workbuddy', v); notify(v ? 'WorkBuddy 已加入自动签到' : 'WorkBuddy 已移出自动签到（批量签到会跳过）') }} />}
+      {!onlyPlatform && <PlatformGroupHead id="workbuddy" />}
       <div style={onlyPlatform ? undefined : { border: '1px solid var(--border)', borderRadius: 14, padding: '14px 16px', background: 'var(--panel)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: onlyPlatform ? 'flex-end' : undefined }}>
           {!onlyPlatform && <PlatformIcon id="workbuddy" />}
@@ -649,22 +638,31 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
           </div>
         )}
         {(onlyPlatform || wbShowList) && (
-          <div style={onlyPlatform ? { marginTop: 10, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 12 } : { marginTop: 6 }}>
+          <div className="acct-cards" style={{ marginTop: 10 }}>
             {poolStatuses.map(s => (
-              <div key={s.meta.id} style={onlyPlatform ? { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, padding: 14, border: '1px solid var(--border)', borderRadius: 16, background: 'var(--panel, transparent)' } : { display: 'flex', alignItems: 'center', gap: 8, padding: '7px 2px', borderTop: '1px solid var(--border)' }}>
-                <span style={{ flexShrink: 0, fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'var(--panel-2)', color: s.error ? 'var(--danger, #d33)' : s.status?.state === 'claimable' ? 'var(--accent, #6c5ce7)' : 'var(--text-3)' }}>
-                  {s.error ? '异常' : s.status?.state === 'claimable' ? '待签到' : s.status?.state === 'claimed' ? '已签 ✓' : '…'}
-                </span>
-                <span style={{ maxWidth: '42%', display: 'inline-flex', minWidth: 0 }}><AccountRemarkName platform="workbuddy" accountId={s.meta.id} defaultName={s.meta.label} fontSize={13} onChange={() => setTokenTick(t => t + 1)} /></span>
-                <span style={{ fontSize: 12, color: s.error ? 'var(--danger, #d33)' : 'var(--text-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {s.error ? s.error : s.status ? `${s.status.message}${s.status.streakDays > 0 ? ` · 连签 ${s.status.streakDays} 天` : ''}` : '状态加载中…'}
-                </span>
-                {s.status?.state === 'claimable' && (
-                  <button className="btn sm primary" style={{ marginLeft: 'auto', flexShrink: 0 }} disabled={busy === `wb-claim:${s.meta.id}`} onClick={() => void claimPoolOne(s.meta.id, s.meta.label)}>
-                    {busy === `wb-claim:${s.meta.id}` ? <Loader2 size={14} className="spin" /> : <CalendarCheck size={14} />} 签到{s.status.points ? ` +${s.status.points}` : ''}
+              <AccountCard key={s.meta.id}
+                platform="workbuddy" accountId={s.meta.id} defaultName={s.meta.label}
+                origin={t('WorkBuddy 账号')}
+                avatar="W" avatarColor="#5b8def"
+                status={s.error ? t('异常') : s.status?.state === 'claimable' ? t('待签到')
+                  : s.status?.state === 'claimed' ? t('已签 ✓') : '…'}
+                statusKind={s.error ? 'warn' : s.status?.state === 'claimed' ? 'ok' : 'idle'}
+                automation={workbuddyAutoItems(s.meta.id, () => setTokenTick(x => x + 1))}
+                signLine={s.error ?? (s.status
+                  ? `${s.status.message}${s.status.streakDays > 0 ? ` · ${t('连签 {n} 天', { n: s.status.streakDays })}` : ''}`
+                  : t('状态加载中…'))}
+                signBad={!!s.error}
+                signIdle={!s.error && !s.status}
+                actions={s.status?.state === 'claimable' ? (
+                  <button className="btn sm primary" disabled={busy === `wb-claim:${s.meta.id}`}
+                    onClick={() => void claimPoolOne(s.meta.id, s.meta.label)}>
+                    {busy === `wb-claim:${s.meta.id}` ? <Loader2 size={14} className="spin" /> : <CalendarCheck size={14} />}
+                    {t('签到')}{s.status.points ? ` +${s.status.points}` : ''}
                   </button>
-                )}
-              </div>
+                ) : undefined}
+                onRemove={() => { removePoolAccount(s.meta.id); void refreshPool(); notify(t('已移出池子（本机凭据已删除）')) }}
+                onChange={() => setTokenTick(x => x + 1)}
+              />
             ))}
           </div>
         )}
@@ -674,7 +672,7 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
       {/* MiniMax：多账号 */}
       {effectiveTab === 'minimax' && (<>
       {!onlyPlatform && <div style={{ marginTop: 16 }}>
-        <PlatformGroupHead id="minimax" enabled={mmEnabled} onToggle={v => { setMmEnabled(v); setPlatformEnabled('minimax', v); notify(v ? 'MiniMax 已加入自动签到' : 'MiniMax 已移出自动签到（批量签到会跳过）') }} />
+        <PlatformGroupHead id="minimax" />
       </div>}
       <div style={onlyPlatform ? undefined : { border: '1px solid var(--border)', borderRadius: 14, padding: '14px 16px', background: 'var(--panel)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: onlyPlatform ? 'flex-end' : undefined }}>
@@ -720,40 +718,47 @@ export function CheckinTool({ sessionPwd, onUnlock, notify, onBack, onOpenPool, 
         )}
 
         {(onlyPlatform || mmShowList) && (
-          <div style={onlyPlatform ? { marginTop: 10, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 12 } : { marginTop: 6 }}>
+          <div className="acct-cards" style={{ marginTop: 10 }}>
             {mmStatuses.map(s => (
-              <div key={s.meta.id} style={onlyPlatform ? { padding: 14, border: '1px solid var(--border)', borderRadius: 16, background: 'var(--panel, transparent)' } : { padding: '7px 2px', borderTop: '1px solid var(--border)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: onlyPlatform ? 'wrap' : undefined }}>
-                  <span style={{ flexShrink: 0, fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'var(--panel-2)', color: s.error ? 'var(--danger, #d33)' : s.status?.state === 'claimable' ? 'var(--accent, #6c5ce7)' : 'var(--text-3)' }}>
-                    {s.error ? '异常' : s.status?.state === 'claimable' ? '待签到' : s.status?.state === 'claimed' ? '已签 ✓' : '…'}
-                  </span>
-                  <span style={{ maxWidth: onlyPlatform ? '100%' : '38%', display: 'inline-flex', minWidth: 0 }}><AccountRemarkName platform="minimax" accountId={s.meta.id} defaultName={s.meta.label} fontSize={13} onChange={() => setTokenTick(t => t + 1)} /></span>
-                  <span style={{ fontSize: 12, color: s.error ? 'var(--danger, #d33)' : 'var(--text-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {s.error ? s.error : s.status ? <><Sparkles size={11} style={{ verticalAlign: -1 }} /> {s.status.message}{s.status.streakDays > 0 ? ` · 连签 ${s.status.streakDays} 天` : ''}{typeof s.status.balance === 'number' ? ` · 剩余 ${Math.round(s.status.balance)}` : ''}</> : '状态加载中…'}
-                  </span>
-                  {s.status?.state === 'claimable' && (
-                    <button className="btn sm primary" style={{ marginLeft: 'auto', flexShrink: 0 }} disabled={busy === `mm-claim:${s.meta.id}`} onClick={() => void claimMmOne(s.meta.id, s.meta.label)}>
-                      {busy === `mm-claim:${s.meta.id}` ? <Loader2 size={14} className="spin" /> : <CalendarCheck size={14} />} 签到{s.status.points ? ` +${s.status.points}` : ''}
-                    </button>
-                  )}
-                  <button className="btn sm ghost" style={{ flexShrink: 0 }} onClick={() => { removeMmAccount(s.meta.id); void refreshMm(); notify('已移除该 MiniMax 账号（本机凭据已删除）') }}>
-                    <LogOut size={14} /> 移除
-                  </button>
-                </div>
-                {s.status?.days && s.status.days.length > 0 && (
-                  <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+              <AccountCard key={s.meta.id}
+                platform="minimax" accountId={s.meta.id} defaultName={s.meta.label}
+                origin={t('MiniMax 账号')}
+                avatar="M" avatarColor="#c0272d"
+                status={s.error ? t('异常') : s.status?.state === 'claimable' ? t('待签到')
+                  : s.status?.state === 'claimed' ? t('已签 ✓') : '…'}
+                statusKind={s.error ? 'warn' : s.status?.state === 'claimed' ? 'ok' : 'idle'}
+                automation={[checkinAutoItem('minimax', s.meta.id, () => setTokenTick(x => x + 1))]}
+                quota={typeof s.status?.balance === 'number'
+                  ? <span className="big">{t('剩余')} <b>{Math.round(s.status.balance).toLocaleString()}</b></span>
+                  : undefined}
+                signLine={s.error ?? (s.status
+                  ? `${s.status.message}${s.status.streakDays > 0 ? ` · ${t('连签 {n} 天', { n: s.status.streakDays })}` : ''}`
+                  : t('状态加载中…'))}
+                signBad={!!s.error}
+                signIdle={!s.error && !s.status}
+                extra={s.status?.days && s.status.days.length > 0 ? (
+                  <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
                     {s.status.days.map(d => (
                       <span key={d.dayNo} style={{
                         fontSize: 11, padding: '2px 7px', borderRadius: 999,
                         border: d.isToday ? '1.5px solid var(--accent, #6c5ce7)' : '1px solid var(--border)',
                         opacity: d.claimed ? 1 : 0.75, background: d.claimed ? 'var(--panel-2)' : 'transparent',
                       }}>
-                        第{d.dayNo}天 · {d.points}{d.claimed ? ' ✓' : d.isToday ? ' · 今天' : ''}
+                        {t('第{n}天', { n: d.dayNo })} · {d.points}{d.claimed ? ' ✓' : d.isToday ? ` · ${t('今天')}` : ''}
                       </span>
                     ))}
                   </div>
-                )}
-              </div>
+                ) : undefined}
+                actions={s.status?.state === 'claimable' ? (
+                  <button className="btn sm primary" disabled={busy === `mm-claim:${s.meta.id}`}
+                    onClick={() => void claimMmOne(s.meta.id, s.meta.label)}>
+                    {busy === `mm-claim:${s.meta.id}` ? <Loader2 size={14} className="spin" /> : <CalendarCheck size={14} />}
+                    {t('签到')}{s.status.points ? ` +${s.status.points}` : ''}
+                  </button>
+                ) : undefined}
+                onRemove={() => { removeMmAccount(s.meta.id); void refreshMm(); notify(t('已移除该 MiniMax 账号（本机凭据已删除）')) }}
+                onChange={() => setTokenTick(x => x + 1)}
+              />
             ))}
           </div>
         )}

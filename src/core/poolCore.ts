@@ -4,6 +4,7 @@
  * 凭据保活错峰计划、池用量小账本。
  * 协议事实参考 dsh-xdpool（MIT）公开行为，独立实现，不搬代码。
  */
+import { accountDisabled, accountReserveCredits } from './accountSettings'
 
 export type PoolStrategy = 'balanced' | 'priority' | 'round-robin' | 'sticky' | 'expiry'
 
@@ -121,8 +122,9 @@ export function currentAccountId<T extends { id: string; needsRelogin?: boolean;
   accounts: T[], platform: string,
 ): string | undefined {
   const pinned = loadPinnedCurrent(platform)
-  if (pinned && accounts.some(a => a.id === pinned)) return pinned
-  return accounts.find(a => !a.needsRelogin && (a.cooldownUntil ?? 0) <= Date.now())?.id
+  if (pinned && accounts.some(a => a.id === pinned) && !accountDisabled(platform, pinned)) return pinned
+  return accounts.find(a => !a.needsRelogin && (a.cooldownUntil ?? 0) <= Date.now()
+    && !accountDisabled(platform, a.id))?.id
 }
 
 export function nextRoundRobinCursor(): number {
@@ -465,8 +467,12 @@ export function orderAccountsByStrategy<T extends { id: string; cooldownUntil?: 
   const strategy = effectivePoolStrategy(platform)
   const now = Date.now()
   const pinned = loadPinnedCurrent(platform)
-  const ready = accounts.filter(a => (a.cooldownUntil ?? 0) <= now || a.id === pinned)
-  const resting = accounts.filter(a => (a.cooldownUntil ?? 0) > now && a.id !== pinned)
+  // 656 每账号停用/留底：停用沉底不派活；已知余额达留底沉底（固定当前覆盖留底、不覆盖停用）
+  const usable = (a: T) => !accountDisabled(platform, a.id)
+    && (a.id === pinned || !accountReserveCredits(platform, a.id)
+      || key(a).avail === undefined || key(a).avail! > accountReserveCredits(platform, a.id)!)
+  const ready = accounts.filter(a => usable(a) && ((a.cooldownUntil ?? 0) <= now || a.id === pinned))
+  const resting = accounts.filter(a => !ready.includes(a))
   let ordered = [...ready]
   if (strategy === 'balanced') ordered.sort((a, b) => (key(b).avail ?? 0) - (key(a).avail ?? 0))
   else if (strategy === 'expiry') ordered.sort((a, b) => (key(a).resetAt ?? Infinity) - (key(b).resetAt ?? Infinity))

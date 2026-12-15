@@ -1,101 +1,79 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, RefreshCw, Settings, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
+import { t } from '../core/i18n'
 
 /**
- * 平台详情统一模板（652，预览 zhang-hao-qian-dao-ping-tai-xiang-qing-yu-lan 定版）：
- * 顶部汇总一行 + 账号卡网格（children）+ 自动化开关紧凑胶囊 + 今日收益折叠，
- * 调度/分配收进右上角齿轮面板（手机底部抽屉由 CSS 媒体查询处理不了内联样式，
- * 用 maxWidth+居中弹窗，手机上贴底靠 alignItems 在小屏自然占满宽度）。
+ * 平台详情统一模板（652 定版，656 设置下沉）：一行返回按钮 + 面包屑、
+ * 顶部汇总一行、账号卡网格、平台设置区、今日收益折叠。
+ * 两个同款齿轮已删：全模块只剩主页右上角带文字「设置」进统一设置页，
+ * 平台页/账号卡不再用齿轮（账号设置点卡上文字按钮弹小窗）。
  */
 
-export function SummaryRow({ title, chips, pending, onBack, onRefresh, onAdd, addLabel, claimLabel, onClaimAll, gear }: {
+export function CrumbBar({ backLabel, onBack, crumbs, current }: {
+  backLabel: string
+  onBack: () => void
+  crumbs: { label: string; onClick?: () => void }[]
+  current: string
+}) {
+  return (
+    <div className="crumbbar">
+      <button type="button" className="back-btn" onClick={onBack}>← {backLabel}</button>
+      <nav className="crumb-path" aria-label={t('面包屑')}>
+        {crumbs.map((c, i) => (
+          <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            {c.onClick
+              ? <button type="button" onClick={c.onClick}>{c.label}</button>
+              : <span>{c.label}</span>}
+            <span className="sep">›</span>
+          </span>
+        ))}
+        <span className="cur">{current}</span>
+      </nav>
+    </div>
+  )
+}
+
+export function SummaryRow({ title, chips, pending, onRefresh, onAdd, addLabel, claimLabel, onClaimAll }: {
   title: string
   chips: string[]
   pending?: number
-  onBack?: () => void
   onRefresh?: () => void
   onAdd?: () => void
   addLabel?: string
   claimLabel?: string
   onClaimAll?: () => void
-  gear?: ReactNode
 }) {
   return (
-    <div>
-      {onBack && <button className="btn sm ghost" onClick={onBack} style={{ marginBottom: 8 }}>← 全部平台</button>}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-        <span style={{ fontSize: 22, fontWeight: 800 }}>{title}</span>
-        {chips.map(c => (
-          <span key={c} style={{ fontSize: 12, padding: '3px 10px', borderRadius: 999, border: '1px solid var(--border)', background: 'var(--panel)' }}>{c}</span>
-        ))}
-        {pending !== undefined && (
-          <span style={{ fontSize: 12, padding: '3px 10px', borderRadius: 999, fontWeight: 700, background: pending > 0 ? 'rgba(124,58,237,.14)' : 'rgba(22,163,74,.14)', color: pending > 0 ? '#7c3aed' : '#16a34a' }}>
-            {pending > 0 ? `${pending} 待签到` : '今日已全部签到'}
-          </span>
-        )}
-        <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
-          {gear}
-          {onRefresh && <button className="btn sm ghost" title="刷新" onClick={onRefresh}><RefreshCw size={14} /></button>}
-          {onAdd && <button className="btn sm" onClick={onAdd}>+ {addLabel ?? '添加账号'}</button>}
-          {claimLabel && <button className="btn sm primary" disabled={!onClaimAll} onClick={onClaimAll}>{claimLabel}</button>}
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '8px 0 14px' }}>
+      <span style={{ fontSize: 24, fontWeight: 800, overflowWrap: 'anywhere' }}>{title}</span>
+      {chips.map(c => (
+        <span key={c} className="home-pill">{c}</span>
+      ))}
+      {pending !== undefined && (
+        <span style={{ fontSize: 12, padding: '3px 10px', borderRadius: 999, fontWeight: 700, background: pending > 0 ? 'rgba(124,58,237,.14)' : 'rgba(22,163,74,.14)', color: pending > 0 ? '#7c3aed' : '#16a34a' }}>
+          {pending > 0 ? t('{n} 待签到', { n: pending }) : t('今日已全部签到')}
         </span>
-      </div>
-    </div>
-  )
-}
-
-export function GearSettings({ title, heading, children }: { title: string; heading?: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false)
-  // 653：桌面居中弹窗完整显示，手机才底部抽屉（此前桌面也贴底被截断）
-  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 640)
-  useEffect(() => {
-    const onResize = () => setNarrow(window.innerWidth <= 640)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-  return (
-    <>
-      <button className="btn sm ghost" title="调度与分配" aria-label="调度与分配设置" onClick={() => setOpen(true)}>
-        <Settings size={15} />
-      </button>
-      {open && (
-        <div
-          onClick={() => setOpen(false)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.35)', zIndex: 80, display: 'flex', alignItems: narrow ? 'flex-end' : 'center', justifyContent: 'center', padding: narrow ? 0 : 20 }}
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            style={{ background: 'var(--panel, #fff)', color: 'var(--text)', width: narrow ? '100%' : 'min(460px, 100%)', borderRadius: narrow ? '18px 18px 0 0' : 18, padding: narrow ? '18px 18px calc(18px + env(safe-area-inset-bottom, 0px))' : 20, maxHeight: '85vh', overflowY: 'auto', boxSizing: 'border-box' }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
-              <b style={{ flex: 1, fontSize: 15 }}>{heading ?? `${title} · 调度与分配`}</b>
-              <button className="btn sm ghost" onClick={() => setOpen(false)}><X size={15} /></button>
-            </div>
-            {children}
-          </div>
-        </div>
       )}
-    </>
-  )
-}
-
-/**
- * 齿轮面板行（654 重排）：标签定宽一行不换行，控件占满剩余宽并右对齐，
- * 分配策略/留底积分/池默认模型/刷新模型/调度开关全平台同一排版；
- * 桌面居中弹窗、手机底部抽屉（GearSettings）。
- */
-export function SettingRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0', borderTop: '1px solid var(--border)', minHeight: 46, boxSizing: 'border-box' }}>
-      <span style={{ flex: '0 0 96px', fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' }}>{label}</span>
-      <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
-        {children}
+      <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+        {onRefresh && <button className="btn sm ghost" title={t('刷新')} aria-label={t('刷新')} onClick={onRefresh}><RefreshCw size={14} /></button>}
+        {onAdd && <button className="btn sm" onClick={onAdd}>+ {addLabel ?? t('添加账号')}</button>}
+        {claimLabel && <button className="btn sm primary" disabled={!onClaimAll} onClick={onClaimAll}>{claimLabel}</button>}
       </span>
     </div>
   )
 }
 
-/** 齿轮面板统一小开关（果冻形，与自动化胶囊同款） */
+/** 设置行（656）：标签定宽一行，控件占满剩余宽并右对齐；小窗/平台设置区/统一设置页共用 */
+export function SettingRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="set-row">
+      <span className="set-label">{label}</span>
+      <span className="set-ctl">{children}</span>
+    </div>
+  )
+}
+
+/** 统一小开关（果冻形） */
 export function MiniToggle({ checked, onChange, label }: {
   checked: boolean
   onChange: (v: boolean) => void
@@ -103,6 +81,7 @@ export function MiniToggle({ checked, onChange, label }: {
 }) {
   return (
     <button
+      type="button"
       role="switch" aria-checked={checked} aria-label={label}
       onClick={() => onChange(!checked)}
       style={{
@@ -116,36 +95,6 @@ export function MiniToggle({ checked, onChange, label }: {
         boxShadow: '0 1px 4px rgba(0,0,0,.22)',
       }} />
     </button>
-  )
-}
-
-/** 自动化开关紧凑胶囊：只留名称，无解释小字 */
-export function AutomationCapsules({ items }: { items: { name: string; on: boolean; onToggle: (v: boolean) => void }[] }) {
-  if (!items.length) return null
-  return (
-    <div style={{ border: '1px solid var(--border)', borderRadius: 16, padding: '12px 14px', marginTop: 14, background: 'var(--panel, transparent)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <b style={{ fontSize: 13.5, marginRight: 4 }}>自动化</b>
-        {items.map(it => (
-          <span key={it.name} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, padding: '5px 6px 5px 12px', borderRadius: 999, border: '1px solid var(--border)' }}>
-            {it.name}
-            <button
-              role="switch" aria-checked={it.on} aria-label={it.name}
-              onClick={() => it.onToggle(!it.on)}
-              style={{
-                width: 40, height: 23, borderRadius: 999, border: 'none', cursor: 'pointer', position: 'relative',
-                background: it.on ? '#22c55e' : 'rgba(120,120,140,.35)', transition: 'background .2s', flexShrink: 0,
-              }}
-            >
-              <span style={{
-                position: 'absolute', top: 2.5, left: it.on ? 19 : 3, width: 18, height: 18, borderRadius: '50%',
-                background: '#fff', transition: 'left .2s',
-              }} />
-            </button>
-          </span>
-        ))}
-      </div>
-    </div>
   )
 }
 

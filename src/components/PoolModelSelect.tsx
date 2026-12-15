@@ -9,6 +9,7 @@ import {
   type PoolCatalogPlatform, type PoolCatalogResult,
 } from '../core/poolModelCatalog'
 import { SettingRow } from './PlatformDetail'
+import { t } from '../core/i18n'
 
 /**
  * 池模型选择（654）：清单走 poolModelCatalog——打开自动拉、缓存一天、
@@ -58,13 +59,11 @@ function catalogStatus(result: PoolCatalogResult): string {
   return `写死清单 · ${result.fallbackAt}`
 }
 
-/** 平台详情齿轮里的「池默认模型 + 刷新模型」一行（四池平台共用） */
-export function PoolModelGearRow({ platform, sessionPwd, notify, label }: {
+/** 平台设置区「池默认模型 + 模型列表/刷新」（656：从齿轮面板搬进平台详情明摆） */
+export function PoolModelSettingRows({ platform, sessionPwd, notify }: {
   platform: PoolCatalogPlatform
   sessionPwd?: string
   notify?: (msg: string) => void
-  /** 统一设置页里以平台名为行标签；缺省显示「池默认模型/默认模型」 */
-  label?: string
 }) {
   const { result, refreshing, refresh } = usePoolCatalog(platform, sessionPwd)
   const [model, setModel] = useState(() => platform === 'workbuddy' ? getPoolModelPref() : loadPoolDefaultModel(platform))
@@ -80,35 +79,47 @@ export function PoolModelGearRow({ platform, sessionPwd, notify, label }: {
   }
   const prefMissing = !!model && !result.models.some(m => m.id === model)
   const isPool = ['workbuddy', 'marvis', 'autoclaw', 'doubao'].includes(platform)
-  return (
-    <SettingRow label={label ?? (isPool ? '池默认模型' : '默认模型')}>
-      <span style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
-        <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <select className="input" value={model} onChange={e => pick(e.target.value)} aria-label="默认模型"
-          style={{ flex: 1, minWidth: 0 }}>
-          <option value="">自动（清单第一个）</option>
-          {prefMissing && <option value={model}>{model}（当前已选）</option>}
-          {result.models.map(m => (
-            <option key={m.id} value={m.id}>{m.name}{m.note ? `（${m.note}）` : ''}</option>
-          ))}
-        </select>
-        <button className="btn sm ghost" disabled={refreshing} title="刷新模型" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
-          onClick={() => {
-            void refresh(true).then(r => {
-              notify?.(r.source === 'live' && !r.error
-                ? `模型清单已更新（${r.models.length} 个）`
-                : `模型目录没拉到，继续用${r.source === 'live' ? '上次清单' : '写死清单'}${r.error ? `：${r.error}` : ''}`)
-            })
-          }}>
-          <RefreshCw size={13} className={refreshing ? 'spin' : ''} /> 刷新模型
-        </button>
-        </span>
-        <span style={{ fontSize: 11.5, color: 'var(--text-3)', textAlign: 'right', whiteSpace: 'nowrap' }} title={result.error ?? ''}>
-          {result.models.length} 个模型 · {catalogStatus(result)}
-        </span>
-      </span>
+  return (<>
+    <SettingRow label={t(isPool ? '池默认模型' : '默认模型')}>
+      <select className="input" value={model} onChange={e => pick(e.target.value)} aria-label={t('默认模型')}
+        style={{ flex: 1, minWidth: 0 }}>
+        <option value="">{t('自动（清单第一个）')}</option>
+        {prefMissing && <option value={model}>{model}{t('（当前已选）')}</option>}
+        {result.models.map(m => (
+          <option key={m.id} value={m.id}>{m.name}{m.note ? `（${m.note}）` : ''}</option>
+        ))}
+      </select>
     </SettingRow>
-  )
+    <div className="set-row" style={{ alignItems: 'flex-start' }}>
+      <span className="set-label" style={{ paddingTop: 8 }}>{t('模型列表')}</span>
+      <div className="model-list">
+        {result.models.map(m => (
+          <div key={m.id} className="model-row">
+            <span className="mname">{m.name}</span>
+            {m.note && <span className="mtag">{m.note}</span>}
+          </div>
+        ))}
+        <div className="model-meta">
+          <span title={result.error ?? ''}>
+            {result.source === 'live' ? t('自动获取') : t('写死清单')} · {result.models.length} {t('个模型')} · {catalogStatus(result)}
+          </span>
+          <button type="button" className="btn sm" disabled={refreshing}
+            onClick={() => {
+              void refresh(true).then(r => {
+                notify?.(r.source === 'live' && !r.error
+                  ? t('模型清单已更新（{n} 个）', { n: r.models.length })
+                  : t('模型目录没拉到，继续用{src}{err}', {
+                      src: r.source === 'live' ? t('上次清单') : t('写死清单'),
+                      err: r.error ? `：${r.error}` : '',
+                    }))
+              })
+            }}>
+            <RefreshCw size={13} className={refreshing ? 'spin' : ''} /> {t('刷新模型')}
+          </button>
+        </div>
+      </div>
+    </div>
+  </>)
 }
 
 /**

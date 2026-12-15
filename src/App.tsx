@@ -1675,8 +1675,7 @@ function App() {
           {/* v0.1.609：AI 工具大全整页删除，checkin 页签桌面手机统一真签到中心 */}
           {tab === 'checkin' && (
             <div className="phone-checkin">
-              {isPhone && <div style={{ marginBottom: 10 }}><button className="btn sm ghost" onClick={() => openTab('more')}><ArrowLeft size={14} /> 返回更多</button></div>}
-              <PoolPointsTool sessionPwd={sessionPwd} notify={notify} onBack={isPhone ? () => openTab('more') : () => openTab('workshop')} onOpenAgents={() => openTab('agents')} onUnlock={unlockSession} initialTab="points" />
+              <PoolPointsTool sessionPwd={sessionPwd} notify={notify} onBack={isPhone ? () => openTab('more') : () => openTab('workshop')} backLabel={isPhone ? t('更多') : t('工坊')} onOpenAgents={() => openTab('agents')} onUnlock={unlockSession} initialTab="points" />
             </div>
           )}
 
