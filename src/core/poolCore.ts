@@ -51,6 +51,38 @@ export function effectivePoolStrategy(platform: string): PoolStrategy {
   return loadStrategyOverride(platform) ?? loadPoolStrategy()
 }
 
+/** 手动固定当前账号（650）：每平台一份，覆盖分配策略；取消后恢复自动 */
+const PINNED_CURRENT_KEY = 'acm.pool.pinnedCurrent.v1'
+export function loadPinnedCurrent(platform: string): string | null {
+  try {
+    const map = JSON.parse(localStorage.getItem(PINNED_CURRENT_KEY) ?? '{}') as Record<string, string>
+    return map[platform] || null
+  } catch { return null }
+}
+export function savePinnedCurrent(platform: string, id: string | null): void {
+  try {
+    const map = JSON.parse(localStorage.getItem(PINNED_CURRENT_KEY) ?? '{}') as Record<string, string>
+    if (id) map[platform] = id; else delete map[platform]
+    localStorage.setItem(PINNED_CURRENT_KEY, JSON.stringify(map))
+  } catch { /* 忽略 */ }
+}
+/** 固定账号置首（不存在则原序） */
+export function pinnedFirst<T extends { id: string }>(accounts: T[], platform: string): T[] {
+  const pinned = loadPinnedCurrent(platform)
+  if (!pinned) return accounts
+  const i = accounts.findIndex(a => a.id === pinned)
+  if (i <= 0) return accounts
+  return [accounts[i], ...accounts.slice(0, i), ...accounts.slice(i + 1)]
+}
+/** 当前使用账号 id：固定优先，否则第一个可用（未失效未冷却） */
+export function currentAccountId<T extends { id: string; needsRelogin?: boolean; cooldownUntil?: number }>(
+  accounts: T[], platform: string,
+): string | undefined {
+  const pinned = loadPinnedCurrent(platform)
+  if (pinned && accounts.some(a => a.id === pinned)) return pinned
+  return accounts.find(a => !a.needsRelogin && (a.cooldownUntil ?? 0) <= Date.now())?.id
+}
+
 export function nextRoundRobinCursor(): number {
   try {
     const cur = Number(localStorage.getItem(RR_KEY) ?? '0') || 0
@@ -241,7 +273,7 @@ export interface PoolOrderResult<M> {
 export function orderByStrategy<M extends { id: string }>(
   metas: M[],
   state: Record<string, PoolOrderState>,
-  opts: { strategy: PoolStrategy; model?: string; now: number; stickyId?: string; rrCursor?: number },
+  opts: { strategy: PoolStrategy; model?: string; now: number; stickyId?: string; rrCursor?: number; pinnedId?: string | null },
 ): PoolOrderResult<M> {
   const { strategy, model, now } = opts
   const enabled = metas.filter(m => !state[m.id]?.disabled)
@@ -251,6 +283,8 @@ export function orderByStrategy<M extends { id: string }>(
     const st = state[m.id] ?? {}
     const modelCool = model ? (st.modelCooldowns?.[model] ?? 0) : 0
     if (st.revoked) { resting.push({ meta: m, reason: '登录疑似被撤销，需重新授权' }); continue }
+    // 手动固定当前账号覆盖策略与冷却/保留下限，固定用该号
+    if (opts.pinnedId && m.id === opts.pinnedId) { ready.push(m); continue }
     if (modelCool > now) { resting.push({ meta: m, reason: `该模型冷却至 ${new Date(modelCool).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` }); continue }
     if ((st.cooldownUntil ?? 0) > now) { resting.push({ meta: m, reason: '冷却中' }); continue }
     if (st.reserveCredits && st.creditRemain !== undefined && st.creditRemain <= st.reserveCredits) {
@@ -285,6 +319,10 @@ export function orderByStrategy<M extends { id: string }>(
       break
     default:
       ready.sort((a, b) => pinFirst(a, b) || (state[a.id]?.lastUsedAt ?? 0) - (state[b.id]?.lastUsedAt ?? 0))
+  }
+  if (opts.pinnedId) {
+    const i = ready.findIndex(m => m.id === opts.pinnedId)
+    if (i > 0) ready.unshift(...ready.splice(i, 1))
   }
   return { ready, resting }
 }
@@ -377,15 +415,16 @@ export function summarizePoolLedger(list: PoolLedgerEntry[]): PoolLedgerSummary 
   }
 }
 
-/** Marvis/AutoClaw 等池的账号排序（645 全局策略生效）：冷却中沉底 */
-export function orderAccountsByStrategy<T extends { cooldownUntil?: number }>(
+/** Marvis/AutoClaw 等池的账号排序（645 全局策略生效）：冷却中沉底，手动固定置首 */
+export function orderAccountsByStrategy<T extends { id: string; cooldownUntil?: number }>(
   accounts: T[], platform: string,
   key: (a: T) => { avail?: number; resetAt?: number },
 ): T[] {
   const strategy = effectivePoolStrategy(platform)
   const now = Date.now()
-  const ready = accounts.filter(a => (a.cooldownUntil ?? 0) <= now)
-  const resting = accounts.filter(a => (a.cooldownUntil ?? 0) > now)
+  const pinned = loadPinnedCurrent(platform)
+  const ready = accounts.filter(a => (a.cooldownUntil ?? 0) <= now || a.id === pinned)
+  const resting = accounts.filter(a => (a.cooldownUntil ?? 0) > now && a.id !== pinned)
   let ordered = [...ready]
   if (strategy === 'balanced') ordered.sort((a, b) => (key(b).avail ?? 0) - (key(a).avail ?? 0))
   else if (strategy === 'expiry') ordered.sort((a, b) => (key(a).resetAt ?? Infinity) - (key(b).resetAt ?? Infinity))
@@ -393,5 +432,5 @@ export function orderAccountsByStrategy<T extends { cooldownUntil?: number }>(
     const cur = nextRoundRobinCursor() % ordered.length
     ordered = [...ordered.slice(cur), ...ordered.slice(0, cur)]
   }
-  return [...ordered, ...resting]
+  return pinnedFirst([...ordered, ...resting], platform)
 }

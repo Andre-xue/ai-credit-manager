@@ -2,7 +2,7 @@ import { encryptLocalSecret, decryptStoredSecret, isLegacyCipher, migrateCipherV
 import {
   effectivePoolStrategy, nextRoundRobinCursor, stickyAccountFor, bindStickyAccount,
   parseCreditPackages, classifyPoolError, parseRateLimitReset, sanitizePoolMessages,
-  orderByStrategy, planKeepalive, recordPoolUsage, type CreditSummary,
+  orderByStrategy, planKeepalive, recordPoolUsage, loadPinnedCurrent, type CreditSummary,
 } from './poolCore'
 import {
   httpCall, parseJson, workbuddyRefresh, getWorkbuddyStatus, claimWorkbuddy,
@@ -169,7 +169,7 @@ export function patchPoolState(id: string, patch: PoolAccountState): void {
 export function orderPoolCandidates(
   metas: PoolAccountMeta[], state: PoolStateMap, now: number,
 ): { ready: PoolAccountMeta[]; cooling: PoolAccountMeta[] } {
-  const r = orderByStrategy(metas, state, { strategy: 'balanced', now })
+  const r = orderByStrategy(metas, state, { strategy: 'balanced', now, pinnedId: loadPinnedCurrent('workbuddy') })
   return { ready: r.ready, cooling: r.resting.map(x => x.meta) }
 }
 
@@ -486,6 +486,7 @@ export async function poolChat(
     strategy, model, now: Date.now(),
     stickyId: opts?.conversationKey ? stickyAccountFor(opts.conversationKey) : undefined,
     rrCursor: strategy === 'round-robin' ? nextRoundRobinCursor() : 0,
+    pinnedId: loadPinnedCurrent('workbuddy'),
   })
   const candidates = [...ready, ...resting.map(r => r.meta)]
   if (!candidates.length) throw new Error('账号池里的账号都被停用了')

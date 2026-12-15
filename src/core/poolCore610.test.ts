@@ -3,6 +3,7 @@ import {
   parseCreditPackages, classifyPoolError, parseRateLimitReset, sanitizePoolMessages,
   orderByStrategy, planKeepalive, keepaliveBackoffMs, summarizePoolLedger,
   loadPoolStrategy, savePoolStrategy, loadStrategyOverride, saveStrategyOverride, effectivePoolStrategy, stickyAccountFor, bindStickyAccount,
+  loadPinnedCurrent, savePinnedCurrent, pinnedFirst, currentAccountId, orderAccountsByStrategy,
 } from './poolCore'
 import {
   laneBreakerState, openLaneBreaker, clearLaneBreaker, classifyLaneRefusal, laneSessionId,
@@ -144,5 +145,33 @@ describe('免费车道断路器/拒因/会话', () => {
     expect(laneSessionId('zen', 'conv1')).toBe(a)
     expect(laneSessionId('zen', 'conv2')).not.toBe(a)
     expect(laneSessionId('kilo', 'conv1')).not.toBe(a)
+  })
+})
+
+describe('手动固定当前账号（650）', () => {
+  it('固定覆盖策略与冷却，取消恢复自动', () => {
+    const now = Date.now()
+    const accounts = [
+      { id: 'a', cooldownUntil: 0 },
+      { id: 'b', cooldownUntil: now + 60000 },
+      { id: 'c', cooldownUntil: 0 },
+    ]
+    savePoolStrategy('round-robin')
+    savePinnedCurrent('marvis', 'b')
+    expect(loadPinnedCurrent('marvis')).toBe('b')
+    expect(orderAccountsByStrategy(accounts, 'marvis', () => ({}))[0].id).toBe('b')
+    expect(currentAccountId(accounts, 'marvis')).toBe('b')
+    expect(pinnedFirst(accounts, 'marvis')[0].id).toBe('b')
+    savePinnedCurrent('marvis', null)
+    expect(loadPinnedCurrent('marvis')).toBeNull()
+    expect(currentAccountId(accounts, 'marvis')).toBe('a')
+  })
+  it('WorkBuddy orderByStrategy 固定置首越过冷却', () => {
+    const now = Date.now()
+    const metas = [{ id: 'a' }, { id: 'b' }]
+    const st = { b: { cooldownUntil: now + 60000 } }
+    const r = orderByStrategy(metas, st, { strategy: 'balanced', now, pinnedId: 'b' })
+    expect(r.ready.map(m => m.id)).toEqual(['b', 'a'])
+    expect(r.resting).toHaveLength(0)
   })
 })

@@ -1,4 +1,4 @@
-import { orderAccountsByStrategy } from './poolCore'
+import { orderAccountsByStrategy, loadPinnedCurrent } from './poolCore'
 import { encryptLocalSecret, decryptStoredSecret } from './deviceKey'
 import { httpCall, parseJson } from './checkin'
 import { md5Hex } from './marvis'
@@ -366,7 +366,7 @@ export async function autoclawChat(
   const ordered = orderAccountsByStrategy(accounts, 'autoclaw', a => ({ avail: a.wallet?.total }))
   let lastError = ''
   for (const meta of ordered) {
-    if ((meta.cooldownUntil ?? 0) > now && ordered.some(a => (a.cooldownUntil ?? 0) <= now)) continue
+    if (meta.id !== loadPinnedCurrent('autoclaw') && (meta.cooldownUntil ?? 0) > now && ordered.some(a => (a.cooldownUntil ?? 0) <= now)) continue
     try {
       const secret = await ensureFresh(meta.id)
       const body = JSON.stringify({ model: opts.model, messages: buildAutoclawMessages(messages), stream: true })

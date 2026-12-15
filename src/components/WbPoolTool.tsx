@@ -10,7 +10,8 @@ import {
   getPoolModelPref, orderPoolCandidates, poolCredits, runPoolKeepalive,
   type PoolAccountMeta, type PoolAccountState, type PoolAccountStatus, type PoolCreditInfo,
 } from '../core/wbPool'
-import { loadPoolLedger, summarizePoolLedger } from '../core/poolCore'
+import { loadPoolLedger, summarizePoolLedger, loadPinnedCurrent, savePinnedCurrent } from '../core/poolCore'
+import { PinnedCurrentButton } from './PinnedCurrentButton'
 import { allLaneBreakers, clearLaneBreaker } from '../core/freeLane'
 import { POINTS_JOBS, POINTS_AUTO_EVENT, readPointsSettings, savePointsSettings, togglePointsJobSettings, type PointsAutoSettings, type PointsJob } from '../core/pointsAuto'
 
@@ -251,6 +252,7 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
                       {busy === `claim:${m.id}` ? <Loader2 size={14} className="spin" /> : <CalendarCheck size={14} />} 签到{info.status.points ? ` +${info.status.points}` : ''}
                     </button>
                   )}
+                  <PinnedCurrentButton platform="workbuddy" accountId={m.id} onChange={reloadLocal} />
                   <button className="btn sm ghost" style={iconBtn} title={st.pinned ? '取消置顶' : '置顶优先'} onClick={() => { patchPoolState(m.id, { pinned: !st.pinned }); reloadLocal() }}>
                     {st.pinned ? <PinOff size={14} /> : <Pin size={14} />}
                   </button>
@@ -262,7 +264,7 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
                       <XCircle size={14} />
                     </button>
                   )}
-                  <button className="btn sm ghost" style={iconBtn} title="移出池子" onClick={() => { removePoolAccount(m.id); reloadLocal(); notify('已移出池子（本机凭据已删除）') }}>
+                  <button className="btn sm ghost" style={iconBtn} title="移出池子" onClick={() => { removePoolAccount(m.id); if (loadPinnedCurrent('workbuddy') === m.id) savePinnedCurrent('workbuddy', null); reloadLocal(); notify('已移出池子（本机凭据已删除）') }}>
                     <Trash2 size={14} />
                   </button>
                 </span>

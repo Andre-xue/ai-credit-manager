@@ -4,7 +4,7 @@ import { ToolShell } from './WorkshopView'
 import { WbPoolPanel } from './WbPoolTool'
 import { LegacyMigrationBanner } from './LegacyMigrationBanner'
 import { listPoolMeta, getPoolState, orderPoolCandidates } from '../core/wbPool'
-import { POOL_STRATEGIES, loadPoolStrategy, savePoolStrategy, loadStrategyOverride, saveStrategyOverride, effectivePoolStrategy, type PoolStrategy } from '../core/poolCore'
+import { POOL_STRATEGIES, loadPoolStrategy, savePoolStrategy, loadStrategyOverride, saveStrategyOverride, effectivePoolStrategy, currentAccountId, type PoolStrategy } from '../core/poolCore'
 import { PoolModelSelect } from './PoolModelSelect'
 import { MarvisPoolPanel } from './MarvisPoolPanel'
 import { listMarvisAccounts } from '../core/marvis'
@@ -171,9 +171,9 @@ export function AccountPoolTool({ sessionPwd, onUnlock, notify, onBack, onOpenAg
         card('WorkBuddy 账号池',
           [['账号', String(metas.length)], ['合计积分', creditsKnown ? Math.round(credits).toLocaleString() : '—'], ['当前使用', metas.find(m => m.id === orderPoolCandidates(metas, state, Date.now()).ready[0]?.id)?.label ?? '—'], ['策略', strategyLabel('workbuddy')]],
           metas.length ? '已接入' : '未添加', metas.length > 0, () => setView('wbpool')),
-        (() => { const ac = listAutoclawAccounts(); const total = ac.reduce((a, m) => a + (m.wallet?.total ?? 0), 0); const known = ac.some(m => m.wallet); return card('AutoClaw', [['账号', String(ac.length)], ['合计积分', known ? Math.round(total).toLocaleString() : '—'], ['当前使用', ac.find(a => !a.needsRelogin && (a.cooldownUntil ?? 0) <= Date.now())?.label ?? '—'], ['策略', strategyLabel('autoclaw')]], ac.length ? '已接入' : '未添加', ac.length > 0, () => setView('autoclaw')) })(),
-        (() => { const mv = listMarvisAccounts(); const avail = mv.reduce((a, m) => a + (m.wallet?.avail ?? 0), 0); const known = mv.some(m => m.wallet); return card('Marvis', [['账号', String(mv.length)], ['合计可用', known ? (avail >= 10000 ? `${(avail / 10000).toFixed(1)}万` : String(Math.round(avail))) : '—'], ['当前使用', mv.find(a => !a.needsRelogin && (a.cooldownUntil ?? 0) <= Date.now())?.label ?? '—'], ['策略', strategyLabel('marvis')]], mv.length ? '已接入' : '未添加', mv.length > 0, () => setView('marvis')) })(),
-        (() => { const db = listDoubaoAccounts(); return card('豆包', [['账号', String(db.length)], ['额度', db.some(a => a.quota) ? '已查询' : '—'], ['当前使用', db[0]?.label ?? '—'], ['策略', strategyLabel('doubao')]], db.length ? '已接入' : '未添加', db.length > 0, () => setView('doubao')) })(),
+        (() => { const ac = listAutoclawAccounts(); const total = ac.reduce((a, m) => a + (m.wallet?.total ?? 0), 0); const known = ac.some(m => m.wallet); return card('AutoClaw', [['账号', String(ac.length)], ['合计积分', known ? Math.round(total).toLocaleString() : '—'], ['当前使用', ac.find(a => a.id === currentAccountId(ac, 'autoclaw'))?.label ?? '—'], ['策略', strategyLabel('autoclaw')]], ac.length ? '已接入' : '未添加', ac.length > 0, () => setView('autoclaw')) })(),
+        (() => { const mv = listMarvisAccounts(); const avail = mv.reduce((a, m) => a + (m.wallet?.avail ?? 0), 0); const known = mv.some(m => m.wallet); return card('Marvis', [['账号', String(mv.length)], ['合计可用', known ? (avail >= 10000 ? `${(avail / 10000).toFixed(1)}万` : String(Math.round(avail))) : '—'], ['当前使用', mv.find(a => a.id === currentAccountId(mv, 'marvis'))?.label ?? '—'], ['策略', strategyLabel('marvis')]], mv.length ? '已接入' : '未添加', mv.length > 0, () => setView('marvis')) })(),
+        (() => { const db = listDoubaoAccounts(); return card('豆包', [['账号', String(db.length)], ['额度', db.some(a => a.quota) ? '已查询' : '—'], ['当前使用', db.find(a => a.id === currentAccountId(db, 'doubao'))?.label ?? '—'], ['策略', strategyLabel('doubao')]], db.length ? '已接入' : '未添加', db.length > 0, () => setView('doubao')) })(),
         ...(['teleagent', 'lingxi', 'dumate', 'xiaohuanxiong', 'qoder-cn', 'minimax'] as CheckinPlatformId[]).map(pid => {
           const n = listTokenMeta(pid).length
           return card(platformMeta(pid).name, [['账号', String(n)], ['签到', '每日签到']], n ? '已接入' : '未添加', n > 0, () => setView(`checkin:${pid}`))

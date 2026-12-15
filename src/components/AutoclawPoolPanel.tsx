@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { currentAccountId, loadPinnedCurrent, savePinnedCurrent } from '../core/poolCore'
+import { PinnedCurrentButton } from './PinnedCurrentButton'
 import {
   listAutoclawAccounts, autoclawSendCode, autoclawLoginWithCode, autoclawAddByPaste,
   refreshAutoclawWallet, removeAutoclawAccount, siteOf,
@@ -54,15 +56,16 @@ export function AutoclawPoolPanel({ notify }: { notify: (msg: string) => void })
       <div style={{ display: 'grid', gap: 10, gridTemplateColumns: selectedId ? '1fr' : 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))' }}>
         {selectedId && <button className="btn sm" style={{ justifySelf: 'start' }} onClick={() => setSelectedId(null)}>← 返回账号列表</button>}
         {accounts.filter(a => !selectedId || a.id === selectedId).map(a => (
-          <div key={a.id} onClick={() => setSelectedId(a.id)} style={{ border: `1px solid ${a.id === accounts.find(x => !(x as { needsRelogin?: boolean }).needsRelogin && ((x as { cooldownUntil?: number }).cooldownUntil ?? 0) <= Date.now())?.id ? '#7c3aed' : 'var(--border)'}`, borderRadius: 14, padding: 14, cursor: selectedId ? 'default' : 'pointer' }}>
+          <div key={a.id} onClick={() => setSelectedId(a.id)} style={{ border: `1px solid ${a.id === currentAccountId(accounts, 'autoclaw') ? '#7c3aed' : 'var(--border)'}`, borderRadius: 14, padding: 14, cursor: selectedId ? 'default' : 'pointer' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 700, flex: 1, minWidth: 0 }}>{a.label}</span>
-              {a.id === accounts.find(x => !(x as { needsRelogin?: boolean }).needsRelogin && ((x as { cooldownUntil?: number }).cooldownUntil ?? 0) <= Date.now())?.id && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'rgba(124,58,237,.14)', color: '#7c3aed', fontWeight: 700 }}>使用中</span>}
+              {a.id === currentAccountId(accounts, 'autoclaw') && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'rgba(124,58,237,.14)', color: '#7c3aed', fontWeight: 700 }}>使用中</span>}
               <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{siteOf(a.site).name}</span>
               {a.needsRelogin && <span style={{ fontSize: 11, color: '#dc2626', fontWeight: 700 }}>需重新登录</span>}
               {a.cooldownUntil && a.cooldownUntil > Date.now() && <span style={{ fontSize: 11, color: '#d97706', fontWeight: 700 }}>冷却中</span>}
               <button className="btn sm" disabled={busy === a.id} onClick={() => void run(a.id, async () => { await refreshAutoclawWallet(a.id); return '额度已刷新' })}>刷新额度</button>
-              <button className="btn sm" onClick={() => { if (confirm(`移除 AutoClaw 账号「${a.label}」？`)) { removeAutoclawAccount(a.id); bump() } }}>移除</button>
+              <PinnedCurrentButton platform="autoclaw" accountId={a.id} onChange={() => bump()} />
+              <button className="btn sm" onClick={() => { if (confirm(`移除 AutoClaw 账号「${a.label}」？`)) { removeAutoclawAccount(a.id); if (loadPinnedCurrent('autoclaw') === a.id) savePinnedCurrent('autoclaw', null); bump() } }}>移除</button>
             </div>
             <div style={{ display: 'flex', gap: 16, marginTop: 10, flexWrap: 'wrap', fontSize: 13 }}>
               {a.wallet ? (<>
