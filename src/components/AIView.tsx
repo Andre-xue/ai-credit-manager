@@ -57,10 +57,15 @@ import {
   CHAIN_KIND_REASON, CHAIN_MODE_EVENT, ChainAllFailedError, ChainPartialError,
   type ChainMode, type ChainCandidate, type ChainAvailability,
 } from '../core/freeChain'
-import { hasPoolAccounts, poolChat, poolModels, poolModelOptionLabels, setPoolModelPref, type WbModel } from '../core/wbPool'
-import { MARVIS_MODELS, hasMarvisAccounts, marvisChat } from '../core/marvis'
-import { AUTOCLAW_MODELS, hasAutoclawAccounts, autoclawChat } from '../core/autoclaw'
-import { DOUBAO_MODELS, hasDoubaoAccounts, doubaoChat } from '../core/doubaoPool'
+import { hasPoolAccounts, poolChat, poolModelOptionLabels, setPoolModelPref, getPoolModelPref, type WbModel } from '../core/wbPool'
+import { hasMarvisAccounts, marvisChat } from '../core/marvis'
+import { hasAutoclawAccounts, autoclawChat } from '../core/autoclaw'
+import { hasDoubaoAccounts, doubaoChat } from '../core/doubaoPool'
+import {
+  currentPoolModels, refreshPoolModels, POOL_MODELS_EVENT,
+  type PoolCatalogModel, type PoolCatalogPlatform,
+} from '../core/poolModelCatalog'
+import { loadPoolDefaultModel, POOL_DEFAULT_MODEL_EVENT } from '../core/poolCore'
 import { defaultChatEngine } from '../core/workshopChat'
 import { collectMcpTools, loadToolCallingEnabled, runToolChatLoop } from '../core/toolChat'
 import { buildSearchContextCached, loadWebSearchEnabled, saveWebSearchEnabled } from '../core/webSearch'
@@ -226,6 +231,13 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
   // 凭据轮换取可用账号目录）；空池/拉不到时国内排仍留入口并明示原因
   const [wbPoolModels, setWbPoolModels] = useState<WbModel[]>([])
   const [wbPoolPhase, setWbPoolPhase] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading')
+  // 654：四池模型目录（打开自动拉、缓存一天、拉不到写死清单），与账号/签到同步
+  const [poolCatalog, setPoolCatalog] = useState<Record<string, PoolCatalogModel[]>>(() => ({
+    marvis: currentPoolModels('marvis').models,
+    autoclaw: currentPoolModels('autoclaw').models,
+    doubao: currentPoolModels('doubao').models,
+  }))
+  const [, setPoolDefaultNonce] = useState(0)
   // v0.1.543：完整选择存档（分类/平台/模型/引擎/推理）在挂载时一次性读入，
   // 各状态以它初始化——切模块重挂载与整 App 重启都先按存档恢复，回显不等目录。
   const [savedSel] = useState(() => loadModelSelection())
@@ -817,36 +829,32 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
       region: 'domestic' as FreeRegion, freeKind: undefined as FreeKind | undefined,
     }))
   }, [wbPoolModels, wbPoolPhase])
-  const marvisOptions = useMemo(() => {
-    if (!hasMarvisAccounts()) return []
-    return MARVIS_MODELS.map(m => ({
-      key: `marvis:${m.id}`, label: `Marvis · ${m.name}`,
+  const poolOptions = (platform: PoolCatalogPlatform, label: string, has: boolean) => {
+    if (!has) return []
+    const def = platform === 'workbuddy' ? getPoolModelPref() : loadPoolDefaultModel(platform)
+    const models = [...(poolCatalog[platform] ?? [])]
+      .sort((a, b) => (b.id === def ? 1 : 0) - (a.id === def ? 1 : 0))
+    return models.map(m => ({
+      key: `${platform}:${m.id}`,
+      label: `${label} · ${m.name}${m.note ? `（${m.note}）` : ''}${m.id === def ? '（默认）' : ''}`,
       account: null as Account | null, category: '免费模型' as ModelCategory, free: false,
       localModel: undefined as string | undefined, upstream: undefined as UpstreamSource | undefined,
       apisFree: undefined as boolean | undefined, wbpool: undefined as string | undefined,
       region: 'domestic' as FreeRegion, freeKind: undefined as FreeKind | undefined,
     }))
-  }, [modelOpen])
-  const autoclawOptions = useMemo(() => {
-    if (!hasAutoclawAccounts()) return []
-    return AUTOCLAW_MODELS.map(m => ({
-      key: `autoclaw:${m.id}`, label: `AutoClaw · ${m.name}${m.free ? '（免费）' : ''}`,
-      account: null as Account | null, category: '免费模型' as ModelCategory, free: false,
-      localModel: undefined as string | undefined, upstream: undefined as UpstreamSource | undefined,
-      apisFree: undefined as boolean | undefined, wbpool: undefined as string | undefined,
-      region: 'domestic' as FreeRegion, freeKind: undefined as FreeKind | undefined,
-    }))
-  }, [modelOpen])
-  const doubaoOptions = useMemo(() => {
-    if (!hasDoubaoAccounts()) return []
-    return DOUBAO_MODELS.map(m => ({
-      key: `doubao:${m.id}`, label: `豆包 · ${m.name}（${m.rate}）`,
-      account: null as Account | null, category: '免费模型' as ModelCategory, free: false,
-      localModel: undefined as string | undefined, upstream: undefined as UpstreamSource | undefined,
-      apisFree: undefined as boolean | undefined, wbpool: undefined as string | undefined,
-      region: 'domestic' as FreeRegion, freeKind: undefined as FreeKind | undefined,
-    }))
-  }, [modelOpen])
+  }
+  const marvisOptions = useMemo(
+    () => poolOptions('marvis', 'Marvis', hasMarvisAccounts()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [modelOpen, poolCatalog])
+  const autoclawOptions = useMemo(
+    () => poolOptions('autoclaw', 'AutoClaw', hasAutoclawAccounts()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [modelOpen, poolCatalog])
+  const doubaoOptions = useMemo(
+    () => poolOptions('doubao', '豆包', hasDoubaoAccounts()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [modelOpen, poolCatalog])
   const allOptions = useMemo(() => [...upstreamOptions, ...apisFreeOptions, ...wbPoolOptions, ...marvisOptions, ...autoclawOptions, ...doubaoOptions, ...freeOwnOptions, ...ownOptions, ...localOptions], [upstreamOptions, apisFreeOptions, wbPoolOptions, freeOwnOptions, ownOptions, localOptions, marvisOptions, autoclawOptions, doubaoOptions])
   const visibleOptions = useMemo(() => allOptions.filter(o => bucketOfOption(o) === category), [category, allOptions])
   const selectedOption = allOptions.find(o => o.key === model) ?? null
@@ -1262,13 +1270,40 @@ export function AIView({ notify, accounts, settings, serviceController, prompts,
     const seq = ++wbPoolLoadRef.current
     try {
       if (!hasPoolAccounts()) { if (seq === wbPoolLoadRef.current) { setWbPoolModels([]); setWbPoolPhase('empty') } return }
-      const ms = await poolModels(resolvePwd())
+      const r = await refreshPoolModels('workbuddy', { sessionPwd: resolvePwd() })
       if (seq !== wbPoolLoadRef.current) return
-      setWbPoolModels(ms); setWbPoolPhase(ms.length ? 'ready' : 'error')
+      setWbPoolModels(r.models.map(m => ({ id: m.id, name: m.name, credits: m.note ?? '' })))
+      setWbPoolPhase(r.models.length ? 'ready' : 'error')
     } catch { if (seq === wbPoolLoadRef.current) setWbPoolPhase('error') }
   }, [resolvePwd])
-  useEffect(() => { void loadWbPoolModels() }, [loadWbPoolModels])
-  useEffect(() => { if (modelOpen && wbPoolPhase !== 'ready') void loadWbPoolModels() }, [modelOpen, wbPoolPhase, loadWbPoolModels])
+  const refreshPoolCatalogs = useCallback(() => {
+    for (const p of ['marvis', 'autoclaw', 'doubao'] as PoolCatalogPlatform[]) {
+      void refreshPoolModels(p).then(r => {
+        setPoolCatalog(prev => (prev[p] === r.models ? prev : { ...prev, [p]: r.models }))
+      }).catch(() => { /* 回落清单已在 state */ })
+    }
+  }, [])
+  useEffect(() => { void loadWbPoolModels(); refreshPoolCatalogs() }, [loadWbPoolModels, refreshPoolCatalogs])
+  useEffect(() => {
+    if (!modelOpen) return
+    if (wbPoolPhase !== 'ready') void loadWbPoolModels()
+    refreshPoolCatalogs()
+  }, [modelOpen, wbPoolPhase, loadWbPoolModels, refreshPoolCatalogs])
+  // 账号/签到里刷新模型/改默认模型，助手即时同步
+  useEffect(() => {
+    const onModels = (e: Event) => {
+      const p = (e as CustomEvent<{ platform: string }>).detail?.platform
+      if (p === 'workbuddy') void loadWbPoolModels()
+      else if (p) setPoolCatalog(prev => ({ ...prev, [p]: currentPoolModels(p as PoolCatalogPlatform).models }))
+    }
+    const onDefault = () => setPoolDefaultNonce(n => n + 1)
+    window.addEventListener(POOL_MODELS_EVENT, onModels)
+    window.addEventListener(POOL_DEFAULT_MODEL_EVENT, onDefault)
+    return () => {
+      window.removeEventListener(POOL_MODELS_EVENT, onModels)
+      window.removeEventListener(POOL_DEFAULT_MODEL_EVENT, onDefault)
+    }
+  }, [loadWbPoolModels])
   const hasCredential = !!getBiometricPassword() || !!aiPwd
   const needPwd = !!currentAccount && !!currentAccount.encryptedKey && !hasCredential
 

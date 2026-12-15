@@ -1,6 +1,6 @@
 /**
  * WorkBuddy 账号池核心增强（v0.1.610，P0）：积分余额真值解析、五种分配策略、
- * 积分保留下限、按模型冷却、reset 时间解析、11128 分类与指纹句改写、
+ * 留底积分、按模型冷却、reset 时间解析、11128 分类与指纹句改写、
  * 凭据保活错峰计划、池用量小账本。
  * 协议事实参考 dsh-xdpool（MIT）公开行为，独立实现，不搬代码。
  */
@@ -49,6 +49,27 @@ export function saveStrategyOverride(platform: string, s: PoolStrategy | null): 
 }
 export function effectivePoolStrategy(platform: string): PoolStrategy {
   return loadStrategyOverride(platform) ?? loadPoolStrategy()
+}
+
+/** 池默认模型（654）：per 平台一份，只在各平台详情齿轮里改，不放全局。
+ * WorkBuddy 沿用既有 acm.wbpool.model（wbPool.getPoolModelPref），此处管其余池平台。 */
+const POOL_DEFAULT_MODEL_KEY = 'acm.pool.defaultModel.v1'
+export const POOL_DEFAULT_MODEL_EVENT = 'acm-pool-default-model'
+export function loadPoolDefaultModel(platform: string): string {
+  try {
+    const map = JSON.parse(localStorage.getItem(POOL_DEFAULT_MODEL_KEY) ?? '{}') as Record<string, string>
+    return map[platform] ?? ''
+  } catch { return '' }
+}
+export function savePoolDefaultModel(platform: string, model: string): void {
+  try {
+    const map = JSON.parse(localStorage.getItem(POOL_DEFAULT_MODEL_KEY) ?? '{}') as Record<string, string>
+    if (model) map[platform] = model; else delete map[platform]
+    localStorage.setItem(POOL_DEFAULT_MODEL_KEY, JSON.stringify(map))
+  } catch { /* 忽略 */ }
+  try {
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(POOL_DEFAULT_MODEL_EVENT, { detail: { platform, model } }))
+  } catch { /* 忽略 */ }
 }
 
 /** 手动固定当前账号（650）：每平台一份，覆盖分配策略；取消后恢复自动 */
@@ -278,7 +299,7 @@ export interface PoolOrderState {
   /** 按模型冷却：modelId → 到期 ms */
   modelCooldowns?: Record<string, number>
   lastUsedAt?: number
-  /** 积分保留下限：已知余额 ≤ 下限不派活 */
+  /** 留底积分：已知余额 ≤ 下限不派活 */
   reserveCredits?: number
   creditRemain?: number
   creditNearestExpiry?: number
@@ -304,12 +325,12 @@ export function orderByStrategy<M extends { id: string }>(
     const st = state[m.id] ?? {}
     const modelCool = model ? (st.modelCooldowns?.[model] ?? 0) : 0
     if (st.revoked) { resting.push({ meta: m, reason: '登录疑似被撤销，需重新授权' }); continue }
-    // 手动固定当前账号覆盖策略与冷却/保留下限，固定用该号
+    // 手动固定当前账号覆盖策略与冷却/留底积分，固定用该号
     if (opts.pinnedId && m.id === opts.pinnedId) { ready.push(m); continue }
     if (modelCool > now) { resting.push({ meta: m, reason: `该模型冷却至 ${new Date(modelCool).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` }); continue }
     if ((st.cooldownUntil ?? 0) > now) { resting.push({ meta: m, reason: '冷却中' }); continue }
     if (st.reserveCredits && st.creditRemain !== undefined && st.creditRemain <= st.reserveCredits) {
-      resting.push({ meta: m, reason: `余额 ${Math.round(st.creditRemain)} 已达保留下限 ${st.reserveCredits}` })
+      resting.push({ meta: m, reason: `余额 ${Math.round(st.creditRemain)} 已达留底积分 ${st.reserveCredits}` })
       continue
     }
     ready.push(m)

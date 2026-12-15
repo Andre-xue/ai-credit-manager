@@ -1,4 +1,4 @@
-import { orderAccountsByStrategy, loadPinnedCurrent } from './poolCore'
+import { orderAccountsByStrategy, loadPinnedCurrent, loadPoolDefaultModel } from './poolCore'
 import { encryptLocalSecret, decryptStoredSecret } from './deviceKey'
 import { httpCall, parseJson } from './checkin'
 import { md5Hex } from './marvis'
@@ -282,12 +282,22 @@ export async function autoclawAddByPaste(site: 'cn' | 'intl', paste: string): Pr
 
 // ---------------- 续期 / 钱包 ----------------
 
-async function refreshSecret(id: string, secret: AutoclawSecret): Promise<AutoclawSecret> {
+const refreshInflight = new Map<string, Promise<AutoclawSecret>>()
+function refreshSecret(id: string, secret: AutoclawSecret): Promise<AutoclawSecret> {
+  const pending = refreshInflight.get(id)
+  if (pending) return pending
+  const run = doRefreshSecret(id, secret).finally(() => { refreshInflight.delete(id) })
+  refreshInflight.set(id, run)
+  return run
+}
+
+async function doRefreshSecret(id: string, secret: AutoclawSecret): Promise<AutoclawSecret> {
   if (!secret.refreshToken) {
     patchMeta(id, { needsRelogin: true, lastError: '凭据已过期且无 refresh token，请重新登录' })
     throw new Error('AutoClaw 凭据已过期，请重新登录')
   }
   let lastError = ''
+  let terminal = true
   for (const path of ['/userapi/v1/refresh', '/agent-refresh']) {
     const res = await httpCall('POST', `${siteOf(secret.site).apiBase}${path}`, authHeaders(),
       JSON.stringify({ refresh_token: secret.refreshToken, source_id: SOURCE_ID, device_id: deviceId() }))
@@ -299,15 +309,17 @@ async function refreshSecret(id: string, secret: AutoclawSecret): Promise<Autocl
         ...secret,
         accessToken: access,
         refreshToken: typeof data.refresh_token === 'string' && data.refresh_token ? data.refresh_token.replace(/^Bearer\s+/i, '') : secret.refreshToken,
-        expiresAt: typeof data.expires_in === 'number' ? Date.now() + data.expires_in * 1000 : jwtExpiryMs(access),
+        expiresAt: Number(data.expires_in) > 0 ? Date.now() + Number(data.expires_in) * 1000 : jwtExpiryMs(access),
       }
       await upsertAutoclawAccount(next, id)
       return next
     }
     lastError = `HTTP ${res.status}：${String(json?.msg ?? res.text.slice(0, 160))}`
+    // 网络/5xx 是暂时失败，不判需重登；只有鉴权类拒绝才终态
+    if (![400, 401, 403].includes(res.status)) terminal = false
   }
-  patchMeta(id, { needsRelogin: true, lastError: `续期失败，请重新登录（${lastError}）` })
-  throw new Error(`AutoClaw 续期失败，请重新登录（${lastError}）`)
+  if (terminal) patchMeta(id, { needsRelogin: true, lastError: `续期失败，请重新登录（${lastError}）` })
+  throw new Error(terminal ? `AutoClaw 续期失败，请重新登录（${lastError}）` : `AutoClaw 续期暂时失败，稍后重试（${lastError}）`)
 }
 
 async function ensureFresh(id: string): Promise<AutoclawSecret> {
@@ -373,6 +385,53 @@ export async function refreshAllAutoclawWallets(): Promise<void> {
   }
 }
 
+/** 解析 autoclaw-model-config 响应（data[] / data.models[]，routeModelId 为准） */
+export function parseAutoclawCatalog(body: Record<string, unknown> | null): { id: string; name: string; free: boolean }[] {
+  const data = body?.data
+  const rows = Array.isArray(data) ? data
+    : Array.isArray((data as { models?: unknown } | undefined)?.models) ? (data as { models: unknown[] }).models : []
+  const out: { id: string; name: string; free: boolean }[] = []
+  const seen = new Set<string>()
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue
+    const r = row as Record<string, unknown>
+    const id = String(r.routeModelId ?? r.id ?? r.model ?? '')
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    const name = String(r.name ?? r.displayName ?? id)
+    out.push({ id, name: name || id, free: r.free === true })
+  }
+  return out
+}
+
+/**
+ * 拉最新模型清单（654，接口据 xdpool 克隆 autoclawCatalog）：
+ * GET {site}/autoclaw-proxy/proxy/autoclaw-model-config，签名头同聊天。
+ * 免费 flash 不在远端目录里，写死清单补缺；拉不到抛错由目录层回落。
+ */
+export async function fetchAutoclawCatalogModels(): Promise<{ id: string; name: string; free: boolean }[]> {
+  const accounts = listAutoclawAccounts().filter(a => !a.needsRelogin)
+  if (!accounts.length) throw new Error('AutoClaw 账号池是空的')
+  let lastError = ''
+  for (const meta of accounts) {
+    try {
+      let secret = await ensureFresh(meta.id)
+      const url = `${siteOf(secret.site).apiBase}/autoclaw-proxy/proxy/autoclaw-model-config`
+      let res = await httpCall('GET', url, apiHeaders(secret))
+      if (res.status === 401 && secret.refreshToken) {
+        secret = await refreshSecret(meta.id, secret)
+        res = await httpCall('GET', url, apiHeaders(secret))
+      }
+      if (res.status !== 200) { lastError = `HTTP ${res.status}`; continue }
+      const remote = parseAutoclawCatalog(parseJson(res.text))
+      if (!remote.length) { lastError = '目录为空'; continue }
+      const seen = new Set(remote.map(m => m.id))
+      return [...remote, ...AUTOCLAW_MODELS.filter(m => !seen.has(m.id))]
+    } catch (e) { lastError = e instanceof Error ? e.message : String(e) }
+  }
+  throw new Error(`AutoClaw 模型目录没拉到（${lastError || '无可用账号'}）`)
+}
+
 // ---------------- 聊天 ----------------
 
 export function buildAutoclawMessages(messages: { role: string; content: string }[]): { role: string; content: string }[] {
@@ -383,8 +442,9 @@ export function buildAutoclawMessages(messages: { role: string; content: string 
 
 export async function autoclawChat(
   messages: { role: string; content: string }[],
-  opts: { model: string; onDelta?: (d: string) => void },
+  opts: { model?: string; onDelta?: (d: string) => void },
 ): Promise<{ text: string; accountLabel: string }> {
+  const model = opts.model || loadPoolDefaultModel('autoclaw') || AUTOCLAW_MODELS[0].id
   const accounts = listAutoclawAccounts().filter(a => !a.needsRelogin)
   if (!accounts.length) throw new Error('AutoClaw 账号池是空的，先到 账号/签到添加 AutoClaw 账号')
   const now = Date.now()
@@ -394,7 +454,7 @@ export async function autoclawChat(
     if (meta.id !== loadPinnedCurrent('autoclaw') && (meta.cooldownUntil ?? 0) > now && ordered.some(a => (a.cooldownUntil ?? 0) <= now)) continue
     try {
       let secret = await ensureFresh(meta.id)
-      const body = JSON.stringify({ model: opts.model, messages: buildAutoclawMessages(messages), stream: true })
+      const body = JSON.stringify({ model: model, messages: buildAutoclawMessages(messages), stream: true })
       let res = await httpCall('POST', `${siteOf(secret.site).apiBase}/autoclaw-proxy/proxy/autoclaw/chat/completions`,
         { ...apiHeaders(secret), Accept: 'text/event-stream' }, body)
       // 401 先自动续期重试一次（651）
@@ -417,16 +477,16 @@ export async function autoclawChat(
       if (res.status === 200 && content) {
         if (opts.onDelta) opts.onDelta(content)
         patchMeta(meta.id, { lastError: undefined, cooldownUntil: undefined })
-        recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${maskPhoneLabel(meta.label)}`, model: opts.model, ok: true, attempt: 1, chars: content.length })
+        recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${maskPhoneLabel(meta.label)}`, model: model, ok: true, attempt: 1, chars: content.length })
         return { text: content, accountLabel: maskPhoneLabel(meta.label) }
       }
       if (res.status === 401) patchMeta(meta.id, { needsRelogin: true, lastError: '登录态过期，请重新登录' })
       else if (res.status === 403 || res.status === 429) patchMeta(meta.id, { cooldownUntil: Date.now() + 30 * 60 * 1000, lastError: '额度不足或限流，冷却 30 分钟' })
       lastError = `AutoClaw ${maskPhoneLabel(meta.label)} 失败（HTTP ${res.status}）：${res.text.slice(0, 200)}`
-      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${maskPhoneLabel(meta.label)}`, model: opts.model, ok: false, attempt: 1, chars: 0 })
+      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${maskPhoneLabel(meta.label)}`, model: model, ok: false, attempt: 1, chars: 0 })
     } catch (e) {
       lastError = e instanceof Error ? e.message : String(e)
-      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${maskPhoneLabel(meta.label)}`, model: opts.model, ok: false, attempt: 1, chars: 0 })
+      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `AutoClaw·${maskPhoneLabel(meta.label)}`, model: model, ok: false, attempt: 1, chars: 0 })
     }
   }
   throw new Error(lastError || 'AutoClaw 全部账号不可用')

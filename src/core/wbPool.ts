@@ -34,7 +34,7 @@ export interface PoolAccountState {
   lastUsedAt?: number
   /** v0.1.610 按模型冷却 modelId→到期 ms */
   modelCooldowns?: Record<string, number>
-  /** 积分保留下限（已知余额 ≤ 下限不派活） */
+  /** 留底积分（已知余额 ≤ 下限不派活） */
   reserveCredits?: number
   creditRemain?: number
   creditNearestExpiry?: number
@@ -328,9 +328,21 @@ export function poolModelOptionLabels(models: WbModel[]): Map<string, string> {
 
 let modelCache: { at: number; models: WbModel[] } | null = null
 
-/** 池可用模型目录（取第一个可用账号的目录，缓存 5 分钟） */
-export async function poolModels(pwd?: string): Promise<WbModel[]> {
-  if (modelCache && Date.now() - modelCache.at < 5 * 60 * 1000) return modelCache.models
+/** 写死回落清单（654）：目录接口拉不到时用，id 据 xdpool 克隆实测目录；
+ * 只作回落，拉到真目录即被覆盖（目录层缓存一天）。 */
+export const WB_FALLBACK_MODELS: WbModel[] = [
+  { id: 'auto', name: 'Auto', credits: '' },
+  { id: 'hy4flash-free', name: 'Hy4 flash', credits: 'x0.00' },
+  { id: 'hy4flash', name: 'Hy4 flash', credits: 'x0.03' },
+  { id: 'hy4std', name: 'Hy4', credits: 'x0.29' },
+  { id: 'hy3', name: 'Hy3', credits: '' },
+  { id: 'deepseek-v4.1-flash', name: 'Deepseek-V4.1-Flash', credits: '' },
+  { id: 'deepseek-v4-pro', name: 'Deepseek-V4-Pro', credits: '' },
+]
+
+/** 池可用模型目录（取第一个可用账号的目录，内存缓存 5 分钟；force 跳过缓存手动拉） */
+export async function poolModels(pwd?: string, force = false): Promise<WbModel[]> {
+  if (!force && modelCache && Date.now() - modelCache.at < 5 * 60 * 1000) return modelCache.models
   const metas = listPoolMeta()
   const { ready, cooling } = orderPoolCandidates(metas, readPoolState(), Date.now())
   for (const meta of [...ready, ...cooling]) {
@@ -367,7 +379,7 @@ export async function poolModels(pwd?: string): Promise<WbModel[]> {
 
 export interface PoolCreditInfo { meta: PoolAccountMeta; summary?: CreditSummary; error?: string }
 
-/** 逐号积分包真值（get-user-resource，只读不耗积分）；结果缓存进池状态供 expiry 策略与保留下限 */
+/** 逐号积分包真值（get-user-resource，只读不耗积分）；结果缓存进池状态供 expiry 策略与留底积分 */
 export async function poolCredits(pwd?: string): Promise<PoolCreditInfo[]> {
   const out: PoolCreditInfo[] = []
   const fmt = (d: Date) => {

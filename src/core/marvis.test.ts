@@ -68,3 +68,27 @@ describe('marvis wallet/sse', () => {
     expect(MARVIS_MODELS.length).toBe(8)
   })
 })
+
+describe('parseMarvisExpiry / isMarvisAuthFailure（654 登录态误判修复）', () => {
+  const now = 1_800_000_000_000
+  it('epoch 秒/毫秒、时长秒都解析到未来', async () => {
+    const { parseMarvisExpiry } = await import('./marvis')
+    expect(parseMarvisExpiry(String(now / 1000 + 7200), 'wx', now)).toBe(now + 7200_000)
+    expect(parseMarvisExpiry(String(now + 7200_000), 'wx', now)).toBe(now + 7200_000)
+    expect(parseMarvisExpiry('7200', 'wx', now)).toBe(now + 7200_000)
+  })
+  it('过去时间/空值回落，不一登录就过期', async () => {
+    const { parseMarvisExpiry } = await import('./marvis')
+    expect(parseMarvisExpiry(String(now / 1000 - 10), 'wx', now)).toBe(now + 2 * 3600 * 1000)
+    expect(parseMarvisExpiry(undefined, 'qq', now)).toBe(now + 30 * 24 * 3600 * 1000)
+    expect(parseMarvisExpiry('abc', 'wx', now)).toBe(now + 2 * 3600 * 1000)
+  })
+  it('鉴权失败判定只认 401/403 与 -101/-107/4100403', async () => {
+    const { isMarvisAuthFailure } = await import('./marvis')
+    expect(isMarvisAuthFailure(401, null)).toBe(true)
+    expect(isMarvisAuthFailure(200, { code: -107 })).toBe(true)
+    expect(isMarvisAuthFailure(200, { code: 4100403 })).toBe(true)
+    expect(isMarvisAuthFailure(500, { code: -1 })).toBe(false)
+    expect(isMarvisAuthFailure(200, { code: 0 })).toBe(false)
+  })
+})

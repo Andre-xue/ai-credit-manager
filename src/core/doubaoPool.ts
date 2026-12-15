@@ -1,7 +1,7 @@
 import { httpCall, parseJson } from './checkin'
 import { listTokenMeta, loadTokenSecret, upsertTokenAccount, removeTokenAccount } from './tokenPool'
 import { captureCheckinCredential, checkinLoginSupported } from './checkinLogin'
-import { recordPoolUsage, pinnedFirst } from './poolCore'
+import { recordPoolUsage, pinnedFirst, loadPoolDefaultModel } from './poolCore'
 
 /**
  * 豆包账户池渠道（v0.1.640）：依据 xdpool 审计协议事实独立实现。
@@ -263,10 +263,119 @@ export function parseDoubaoStream(text: string): { content: string; errorCode: n
   return { content, errorCode, errorMsg }
 }
 
+/** 豆包菜单里一个模型条目 → 清单行；need_upgrade（未订阅）跳过，不放假模型 */
+function doubaoMenuEntry(item: unknown): { id: string; name: string; rate: string } | null {
+  if (!item || typeof item !== 'object') return null
+  const r = item as Record<string, unknown>
+  const sub = r.subscribe_config as { need_upgrade?: unknown } | undefined
+  if (sub?.need_upgrade === true) return null
+  const key = typeof r.model_item_key === 'string' && r.model_item_key ? r.model_item_key
+    : typeof r.key === 'string' && r.key ? r.key : ''
+  if (!key) return null
+  const name = typeof r.name === 'string' && r.name ? r.name : key
+  let rate = ''
+  if (Array.isArray(r.tag_list)) {
+    for (const tag of r.tag_list) {
+      const text = tag && typeof tag === 'object' ? String((tag as { text?: unknown }).text ?? '').trim() : ''
+      if (/\d+(?:\.\d+)?\s*[xX×]$/.test(text) || /免费/.test(text)) { rate = text; break }
+    }
+  }
+  return { id: key, name, rate }
+}
+
+/** modeSelectData 文档 → 模型行（menu_item_list + mode_list.item_list，去重） */
+export function parseDoubaoMenuModels(raw: unknown): { id: string; name: string; rate: string }[] {
+  let candidate: unknown = raw
+  if (candidate && typeof candidate === 'object' && 'data' in candidate) candidate = (candidate as { data: unknown }).data
+  if (candidate && typeof candidate === 'object' && 'modeSelectData' in candidate) candidate = (candidate as { modeSelectData: unknown }).modeSelectData
+  if (!candidate || typeof candidate !== 'object') return []
+  const config = (candidate as { modeSelectConfig?: unknown; menuConfV2?: unknown }).modeSelectConfig
+    ?? (candidate as { menuConfV2?: unknown }).menuConfV2
+  if (!config || typeof config !== 'object') return []
+  const record = config as Record<string, unknown>
+  const lists: unknown[] = [record.menu_item_list]
+  const modes = record.mode_list as { item_list?: unknown } | undefined
+  if (modes && typeof modes === 'object') lists.push(modes.item_list)
+  const out: { id: string; name: string; rate: string }[] = []
+  const seen = new Set<string>()
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue
+    for (const item of list) {
+      const entry = doubaoMenuEntry(item)
+      if (!entry || seen.has(entry.id)) continue
+      seen.add(entry.id)
+      out.push(entry)
+    }
+  }
+  return out
+}
+
+/** 从 /chat/ 页 HTML 里抠内嵌的 modeSelectData JSON（平衡括号扫描，独立实现） */
+export function doubaoMenuFromHtml(html: string): unknown {
+  const at = html.indexOf('"modeSelectData"')
+  if (at < 0) return undefined
+  const colon = html.indexOf(':', at + 16)
+  if (colon < 0) return undefined
+  let start = colon + 1
+  while (start < html.length && /\s/.test(html[start])) start++
+  if (html[start] !== '{') return undefined
+  let depth = 0, inString = false, escaped = false
+  for (let i = start; i < html.length; i++) {
+    const ch = html[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') inString = true
+    else if (ch === '{') depth++
+    else if (ch === '}') {
+      depth--
+      if (depth === 0) {
+        try { return JSON.parse(html.slice(start, i + 1)) } catch { return undefined }
+      }
+    }
+  }
+  return undefined
+}
+
+/**
+ * 拉最新模型清单（654，口径据 xdpool 克隆 doubao-menu）：豆包无模型目录接口，
+ * 菜单由 /chat/ 页服务端渲染内嵌 modeSelectData，带登录 cookie 读整页解析。
+ * 写死清单在前（实测可用），远端发现的补在后面；拉不到抛错由目录层回落。
+ */
+export async function fetchDoubaoCatalogModels(): Promise<{ id: string; name: string; rate: string }[]> {
+  const metas = listTokenMeta('doubao')
+  if (!metas.length) throw new Error('豆包账号池是空的')
+  let lastError = ''
+  for (const meta of metas) {
+    try {
+      const cookie = await loadTokenSecret('doubao', meta.id)
+      if (!cookie) { lastError = '凭据读不出'; continue }
+      const res = await httpCall('GET', 'https://www.doubao.com/chat/', {
+        ...doubaoHeaders(cookie), Accept: 'text/html',
+      })
+      if (res.status !== 200) { lastError = `HTTP ${res.status}`; continue }
+      const discovered = parseDoubaoMenuModels(doubaoMenuFromHtml(res.text))
+      if (!discovered.length) { lastError = '菜单为空'; continue }
+      const byId = new Map(DOUBAO_MODELS.map(m => [m.id, { ...m }]))
+      for (const m of discovered) {
+        const known = byId.get(m.id)
+        if (!known) byId.set(m.id, m)
+        else if (!known.rate && m.rate) known.rate = m.rate
+      }
+      return [...byId.values()]
+    } catch (e) { lastError = e instanceof Error ? e.message : String(e) }
+  }
+  throw new Error(`豆包模型目录没拉到（${lastError || '无可用账号'}）`)
+}
+
 export async function doubaoChat(
   messages: { role: string; content: string }[],
-  opts: { model: string; onDelta?: (d: string) => void },
+  opts: { model?: string; onDelta?: (d: string) => void },
 ): Promise<{ text: string; accountLabel: string }> {
+  const model = opts.model || loadPoolDefaultModel('doubao') || DOUBAO_MODELS[0].id
   const metas = pinnedFirst(listTokenMeta('doubao'), 'doubao')
   if (!metas.length) throw new Error('豆包账号池是空的，先到 账号/签到登录豆包')
   const prompt = messages.map(m => (m.role === 'user' ? m.content : `[${m.role}] ${m.content}`)).join('\n\n')
@@ -278,20 +387,20 @@ export async function doubaoChat(
       const res = await httpCall('POST',
         queryUrl('https://www.doubao.com/chat/completion', cookie),
         { ...doubaoHeaders(cookie), 'Content-Type': 'application/json' },
-        JSON.stringify(buildDoubaoBody(prompt, opts.model)))
+        JSON.stringify(buildDoubaoBody(prompt, model)))
       const parsed = parseDoubaoStream(res.text)
       if (res.status === 200 && parsed.content && !parsed.errorCode) {
         if (opts.onDelta) opts.onDelta(parsed.content)
-        recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `豆包·${meta.label}`, model: opts.model, ok: true, attempt: 1, chars: parsed.content.length })
+        recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `豆包·${meta.label}`, model: model, ok: true, attempt: 1, chars: parsed.content.length })
         return { text: parsed.content, accountLabel: meta.label }
       }
       lastError = parsed.errorCode === 710022004
         ? '豆包触发风控验证（710022004），请打开豆包手动发一条消息完成验证后再试'
         : `豆包 ${meta.label} 失败（HTTP ${res.status}${parsed.errorCode ? `，码 ${parsed.errorCode}` : ''}）：${parsed.errorMsg || res.text.slice(0, 200)}`
-      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `豆包·${meta.label}`, model: opts.model, ok: false, attempt: 1, chars: 0 })
+      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `豆包·${meta.label}`, model: model, ok: false, attempt: 1, chars: 0 })
     } catch (e) {
       lastError = e instanceof Error ? e.message : String(e)
-      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `豆包·${meta.label}`, model: opts.model, ok: false, attempt: 1, chars: 0 })
+      recordPoolUsage({ at: Date.now(), accountId: meta.id, accountLabel: `豆包·${meta.label}`, model: model, ok: false, attempt: 1, chars: 0 })
     }
   }
   throw new Error(lastError || '豆包全部账号不可用')

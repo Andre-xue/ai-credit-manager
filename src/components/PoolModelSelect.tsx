@@ -1,38 +1,126 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { RefreshCw } from 'lucide-react'
 import {
-  listPoolMeta, poolModels, getPoolModelPref, setPoolModelPref, onPoolModelPrefChange,
-  poolModelOptionLabels, type WbModel,
+  listPoolMeta, getPoolModelPref, setPoolModelPref, onPoolModelPrefChange,
 } from '../core/wbPool'
+import { loadPoolDefaultModel, savePoolDefaultModel } from '../core/poolCore'
+import {
+  currentPoolModels, refreshPoolModels, POOL_MODELS_EVENT,
+  type PoolCatalogPlatform, type PoolCatalogResult,
+} from '../core/poolModelCatalog'
+import { SettingRow } from './PlatformDetail'
 
 /**
- * WorkBuddy 账号池模型选择器（v0.1.544）：签到中心账号池管理与翻译面板池详情区共用。
- * 池模型全池共用一个——同一偏好（acm.wbpool.model）、同一消歧文案
- * （poolModelOptionLabels）、改一处经 onPoolModelPrefChange 广播另一处即时同步，
- * 不各存一份。目录拉不到时不放假下拉：如实显示原因（池空/目录未拉到）并给重试入口。
+ * 池模型选择（654）：清单走 poolModelCatalog——打开自动拉、缓存一天、
+ * 拉不到回落写死清单；池默认模型 per 平台，只在各平台详情齿轮里改。
+ * WorkBuddy 默认模型沿用既有偏好（acm.wbpool.model，翻译面板共用），
+ * 其余平台用 poolCore 的 per 平台默认模型。
+ */
+
+function usePoolCatalog(platform: PoolCatalogPlatform, sessionPwd?: string) {
+  const [result, setResult] = useState<PoolCatalogResult>(() => currentPoolModels(platform))
+  const [refreshing, setRefreshing] = useState(false)
+  const aliveRef = useRef(true)
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false } }, [])
+
+  const refresh = useCallback(async (force: boolean) => {
+    setRefreshing(true)
+    try {
+      const r = await refreshPoolModels(platform, { force, sessionPwd })
+      if (aliveRef.current) setResult(r)
+      return r
+    } finally {
+      if (aliveRef.current) setRefreshing(false)
+    }
+  }, [platform, sessionPwd])
+
+  // 打开即自动拉（缓存一天内 refreshPoolModels 直接回缓存，不发请求）
+  useEffect(() => { void refresh(false) }, [refresh])
+  // 别处拉到新清单（助手/另一入口）即时同步
+  useEffect(() => {
+    const onEvt = (e: Event) => {
+      const p = (e as CustomEvent<{ platform: string }>).detail?.platform
+      if (p === platform) setResult(currentPoolModels(platform))
+    }
+    window.addEventListener(POOL_MODELS_EVENT, onEvt)
+    return () => window.removeEventListener(POOL_MODELS_EVENT, onEvt)
+  }, [platform])
+
+  return { result, refreshing, refresh }
+}
+
+function catalogStatus(result: PoolCatalogResult): string {
+  if (result.source === 'live' && result.fetchedAt) {
+    const d = new Date(result.fetchedAt)
+    const p2 = (n: number) => String(n).padStart(2, '0')
+    return `已更新 ${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`
+  }
+  return `写死清单 · ${result.fallbackAt}`
+}
+
+/** 平台详情齿轮里的「池默认模型 + 刷新模型」一行（四池平台共用） */
+export function PoolModelGearRow({ platform, sessionPwd, notify, label }: {
+  platform: PoolCatalogPlatform
+  sessionPwd?: string
+  notify?: (msg: string) => void
+  /** 统一设置页里以平台名为行标签；缺省显示「池默认模型/默认模型」 */
+  label?: string
+}) {
+  const { result, refreshing, refresh } = usePoolCatalog(platform, sessionPwd)
+  const [model, setModel] = useState(() => platform === 'workbuddy' ? getPoolModelPref() : loadPoolDefaultModel(platform))
+  useEffect(() => {
+    if (platform !== 'workbuddy') return
+    return onPoolModelPrefChange(m => setModel(m))
+  }, [platform])
+
+  const pick = (v: string) => {
+    setModel(v)
+    if (platform === 'workbuddy') setPoolModelPref(v)
+    else savePoolDefaultModel(platform, v)
+  }
+  const prefMissing = !!model && !result.models.some(m => m.id === model)
+  const isPool = ['workbuddy', 'marvis', 'autoclaw', 'doubao'].includes(platform)
+  return (
+    <SettingRow label={label ?? (isPool ? '池默认模型' : '默认模型')}>
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
+        <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <select className="input" value={model} onChange={e => pick(e.target.value)} aria-label="默认模型"
+          style={{ flex: 1, minWidth: 0 }}>
+          <option value="">自动（清单第一个）</option>
+          {prefMissing && <option value={model}>{model}（当前已选）</option>}
+          {result.models.map(m => (
+            <option key={m.id} value={m.id}>{m.name}{m.note ? `（${m.note}）` : ''}</option>
+          ))}
+        </select>
+        <button className="btn sm ghost" disabled={refreshing} title="刷新模型" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+          onClick={() => {
+            void refresh(true).then(r => {
+              notify?.(r.source === 'live' && !r.error
+                ? `模型清单已更新（${r.models.length} 个）`
+                : `模型目录没拉到，继续用${r.source === 'live' ? '上次清单' : '写死清单'}${r.error ? `：${r.error}` : ''}`)
+            })
+          }}>
+          <RefreshCw size={13} className={refreshing ? 'spin' : ''} /> 刷新模型
+        </button>
+        </span>
+        <span style={{ fontSize: 11.5, color: 'var(--text-3)', textAlign: 'right', whiteSpace: 'nowrap' }} title={result.error ?? ''}>
+          {result.models.length} 个模型 · {catalogStatus(result)}
+        </span>
+      </span>
+    </SettingRow>
+  )
+}
+
+/**
+ * WorkBuddy 池模型选择器（翻译面板共用）：与齿轮行同一偏好、同一目录，
+ * 改一处经 onPoolModelPrefChange 广播另一处即时同步。
  */
 export function PoolModelSelect({ sessionPwd, noteClassName }: {
   sessionPwd: string
   noteClassName?: string
 }) {
-  const [models, setModels] = useState<WbModel[]>([])
+  const { result } = usePoolCatalog('workbuddy', sessionPwd)
   const [model, setModel] = useState(() => getPoolModelPref())
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'empty-pool' | 'no-models'>('loading')
-  const [attempt, setAttempt] = useState(0)
-  const aliveRef = useRef(true)
-  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false } }, [])
-
-  const load = useCallback(async (pwd: string) => {
-    if (listPoolMeta().length === 0) { if (aliveRef.current) setPhase('empty-pool'); return }
-    if (aliveRef.current) setPhase('loading')
-    const ms = await poolModels(pwd).catch(() => [] as WbModel[])
-    if (!aliveRef.current) return
-    if (ms.length) { setModels(ms); setPhase('ready') }
-    else setPhase('no-models')
-  }, [])
-
-  useEffect(() => { void load(sessionPwd) }, [load, sessionPwd, attempt])
-
-  // 两处同步：订阅偏好变化（同窗广播 + 跨窗 storage），聚焦时再兜底重读一次
   useEffect(() => onPoolModelPrefChange(m => setModel(m)), [])
   useEffect(() => {
     const onFocus = () => setModel(getPoolModelPref())
@@ -40,24 +128,22 @@ export function PoolModelSelect({ sessionPwd, noteClassName }: {
     return () => window.removeEventListener('focus', onFocus)
   }, [])
 
-  const note = (children: React.ReactNode) => (
-    <span className={noteClassName} style={noteClassName ? undefined : { fontSize: 12.5, color: 'var(--text-3)' }}>{children}</span>
-  )
-
-  if (phase === 'loading') return note('正在拉取模型目录…')
-  if (phase === 'empty-pool') return note('账号池是空的：先到「每日签到 → 账号池管理」添加 WorkBuddy 账号，再回来选池模型。')
-  if (phase === 'no-models') {
-    return note(<>模型目录没拉到（账号可能未登录或目录接口异常）。{' '}
-      <button className="btn sm" onClick={() => setAttempt(a => a + 1)}>重新拉取</button></>)
+  if (listPoolMeta().length === 0) {
+    return (
+      <span className={noteClassName} style={noteClassName ? undefined : { fontSize: 12.5, color: 'var(--text-3)' }}>
+        账号池是空的：先到「账号/签到」添加 WorkBuddy 账号，再回来选池模型。
+      </span>
+    )
   }
-  const labels = poolModelOptionLabels(models)
-  const prefMissing = !!model && !models.some(m => m.id === model)
+  const prefMissing = !!model && !result.models.some(m => m.id === model)
   return (
     <select className="select" value={model}
       onChange={e => { setModel(e.target.value); setPoolModelPref(e.target.value) }}>
-      <option value="">自动（目录第一个）</option>
+      <option value="">自动（清单第一个）</option>
       {prefMissing && <option value={model}>{model}（当前已选）</option>}
-      {models.map(mo => <option key={mo.id} value={mo.id}>{labels.get(mo.id) ?? mo.name}</option>)}
+      {result.models.map(m => (
+        <option key={m.id} value={m.id}>{m.name}{m.note ? `（${m.note}）` : ''}</option>
+      ))}
     </select>
   )
 }

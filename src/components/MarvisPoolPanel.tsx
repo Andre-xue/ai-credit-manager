@@ -9,8 +9,9 @@ import { listMarvisAccounts, loginMarvis, refreshMarvisWallet, removeMarvisAccou
 export function MarvisPoolPanel({ notify }: { notify: (msg: string) => void }) {
   const [nonce, setNonce] = useState(0)
   const [busy, setBusy] = useState('')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedIdRaw, setSelectedId] = useState<string | null>(null)
   const accounts = listMarvisAccounts()
+  const selectedId = selectedIdRaw && accounts.some(a => a.id === selectedIdRaw) ? selectedIdRaw : null
   void nonce
 
   const doLogin = async (kind: 'qq' | 'wx') => {

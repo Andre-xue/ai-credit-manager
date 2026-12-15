@@ -14,8 +14,9 @@ import {
 export function DoubaoPoolPanel({ notify }: { notify: (msg: string) => void }) {
   const [nonce, setNonce] = useState(0)
   const [busy, setBusy] = useState('')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedIdRaw, setSelectedId] = useState<string | null>(null)
   const accounts = listDoubaoAccounts()
+  const selectedId = selectedIdRaw && accounts.some(a => a.id === selectedIdRaw) ? selectedIdRaw : null
   void nonce
   const bump = () => setNonce(n => n + 1)
 

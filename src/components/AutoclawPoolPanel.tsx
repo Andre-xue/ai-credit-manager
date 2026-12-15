@@ -12,13 +12,14 @@ import {
 export function AutoclawPoolPanel({ notify }: { notify: (msg: string) => void }) {
   const [nonce, setNonce] = useState(0)
   const [busy, setBusy] = useState('')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedIdRaw, setSelectedId] = useState<string | null>(null)
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')
   const [codeSent, setCodeSent] = useState(false)
   const [pasteSite, setPasteSite] = useState<'cn' | 'intl'>('cn')
   const [paste, setPaste] = useState('')
   const accounts = listAutoclawAccounts()
+  const selectedId = selectedIdRaw && accounts.some(a => a.id === selectedIdRaw) ? selectedIdRaw : null
   void nonce
   const bump = () => setNonce(n => n + 1)
 

@@ -35,7 +35,7 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
   const [testInput, setTestInput] = useState('你好，简单介绍一下你自己')
   const [testReply, setTestReply] = useState('')
   const [testMeta, setTestMeta] = useState('')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedIdRaw, setSelectedId] = useState<string | null>(null)
   const [pointsSettings, setPointsSettings] = useState<PointsAutoSettings>(() => readPointsSettings())
   useEffect(() => {
     const refresh = () => setPointsSettings(readPointsSettings())
@@ -176,6 +176,7 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
   const statusOf = (id: string) => statuses.find(s => s.meta.id === id)
   // 三态展示（v0.1.488）：轮换顺序第一位 = 使用中，其余可用 = 待命，冷却中带剩余时间；
   // 停用/异常是既有真实状态，保留不藏。顺序口径与 orderPoolCandidates 一致，只做展示、不改轮换行为。
+  const selectedId = selectedIdRaw && metas.some(x => x.id === selectedIdRaw) ? selectedIdRaw : null
   const currentId = orderPoolCandidates(metas, poolState, Date.now()).ready[0]?.id
 
   return (
@@ -292,10 +293,10 @@ export function WbPoolPanel({ sessionPwd, onUnlock, notify }: {
                     {ci?.summary && <span>积分 <b style={{ color: 'var(--text)' }}>{Math.round(ci.summary.totalRemain).toLocaleString()}</b>
                                           </span>}
                     <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-                      保留下限
+                      留底积分
                       <input className="input" type="number" min={0} style={{ width: 72, padding: '2px 6px' }}
                         defaultValue={st.reserveCredits ?? ''} placeholder="不限"
-                        onBlur={e => { const v = Number(e.target.value); patchPoolState(m.id, { reserveCredits: v > 0 ? v : undefined }); reloadLocal(); notify(v > 0 ? `「${m.label}」余额 ≤ ${v} 时不派活` : `「${m.label}」保留下限已取消`) }} />
+                        onBlur={e => { const v = Number(e.target.value); patchPoolState(m.id, { reserveCredits: v > 0 ? v : undefined }); reloadLocal(); notify(v > 0 ? `「${m.label}」余额 ≤ ${v} 时不派活` : `「${m.label}」留底积分已取消`) }} />
                     </label>
                     {st.revoked && <span style={{ color: 'var(--danger, #d33)' }}>登录疑似被撤销，请重新添加授权</span>}
                   </div>

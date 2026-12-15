@@ -62,7 +62,7 @@ describe('11128 与错误分类', () => {
   })
 })
 
-describe('五分配策略与保留下限', () => {
+describe('五分配策略与留底积分', () => {
   const metas = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
   const now = 100000
   it('priority 保序、round-robin 轮转、sticky 绑定优先、expiry 先到期', () => {
@@ -74,7 +74,7 @@ describe('五分配策略与保留下限', () => {
     expect(orderByStrategy(metas, st2, { strategy: 'expiry', now }).ready.map(m => m.id)).toEqual(['b', 'a', 'c'])
     expect(orderByStrategy(metas, st, { strategy: 'balanced', now }).ready.map(m => m.id)).toEqual(['b', 'c', 'a'])
   })
-  it('按模型冷却只挡该模型、保留下限挡派活、撤销明示', () => {
+  it('按模型冷却只挡该模型、留底积分挡派活、撤销明示', () => {
     const st = {
       a: { modelCooldowns: { m1: now + 60000 } },
       b: { reserveCredits: 500, creditRemain: 300 },
@@ -82,7 +82,7 @@ describe('五分配策略与保留下限', () => {
     }
     const r = orderByStrategy(metas, st, { strategy: 'balanced', model: 'm1', now })
     expect(r.ready).toHaveLength(0)
-    expect(r.resting.map(x => x.reason).join()).toContain('保留下限')
+    expect(r.resting.map(x => x.reason).join()).toContain('留底积分')
     const r2 = orderByStrategy(metas, st, { strategy: 'balanced', model: 'm2', now })
     expect(r2.ready.map(m => m.id)).toEqual(['a'])
   })

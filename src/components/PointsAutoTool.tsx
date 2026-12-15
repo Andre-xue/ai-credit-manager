@@ -10,7 +10,13 @@ import { listMarvisAccounts, refreshAllMarvisWallets } from '../core/marvis'
 import { listAutoclawAccounts, refreshAllAutoclawWallets, maskPhoneLabel } from '../core/autoclaw'
 import { getTokenStatus } from '../core/tokenCheckin'
 import { accountDisplayName, POOL_STRATEGIES, loadStrategyOverride, saveStrategyOverride, type PoolStrategy } from '../core/poolCore'
-import { SummaryRow, GearSettings, SettingRow, AutomationCapsules, EarningsFold } from './PlatformDetail'
+import { PoolModelGearRow } from './PoolModelSelect'
+import type { PoolCatalogPlatform } from '../core/poolModelCatalog'
+import {
+  SummaryRow, GearSettings, SettingRow, AutomationCapsules, EarningsFold,
+  PlatformCardSection, loadPlatformLayout, savePlatformLayout,
+  type CompactPlatformCard, type PlatformLayout, type PlatformRegion,
+} from './PlatformDetail'
 import { getAutoCheckinEnabled, setAutoCheckinEnabled, readLastCheckinRun, checkinRunIsToday, runAllCheckins } from '../core/checkinRun'
 import {
   POINTS_JOBS, POINTS_AUTO_EVENT, readPointsSettings, savePointsSettings, readPointsLedger,
@@ -54,11 +60,6 @@ interface PlatformCard {
   accountCount: number
 }
 
-const STATUS_CARDS: PlatformCard[] = [
-  { id: 'codex', name: 'Codex', region: '国外', kind: 'status', statusText: '额度自动刷新 · 以 App 内显示为准', accountCount: 0 },
-  { id: 'antigravity', name: 'Antigravity', region: '国外', kind: 'status', statusText: '额度自动刷新 · 以 App 内显示为准', accountCount: 0 },
-]
-
 function accountCountOf(id: CheckinPlatformId): number {
   if (id === 'workbuddy') return listPoolMeta().length
   if (id === 'minimax') return listMmMeta().length
@@ -79,6 +80,8 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
   onOpenPool: () => void
 }) {
   const [selected, setSelected] = useState<string | null>(null)
+  const [region, setRegion] = useState<PlatformRegion>('cn')
+  const [layout, setLayout] = useState<PlatformLayout>(loadPlatformLayout)
   const [selectedAccount, setSelectedAccount] = useState<string | null>(null)
   const [settings, setSettings] = useState<PointsAutoSettings>(() => readPointsSettings())
   const [ledger, setLedger] = useState(() => readPointsLedger())
@@ -94,19 +97,16 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
     return () => window.removeEventListener(POINTS_AUTO_EVENT, refresh)
   }, [])
 
-  const cards: PlatformCard[] = [
-    ...CHECKIN_PLATFORMS.map(p => ({
-      id: p.id as string, name: p.name, region: p.regionLabel,
-      kind: (p.id === 'workbuddy' ? 'workbuddy' : 'checkin') as PlatformCard['kind'],
-      statusText: p.id === 'workbuddy'
-        ? `${POINTS_JOBS.filter(j => settings.enabled[j.id]).length}/4 项已开启 · 今日 +${ledger.todayPoints}`
-        : getPlatformEnabled(p.id) ? '每日签到已开启' : '每日签到未开启',
-      accountCount: accountCountOf(p.id),
-    })),
-    ...STATUS_CARDS,
-    (() => { const ac = listAutoclawAccounts(); const total = ac.reduce((a, m) => a + (m.wallet?.total ?? 0), 0); return { id: 'autoclaw', name: 'AutoClaw', region: '国内' as const, kind: 'status' as const, statusText: ac.length ? `积分自动到账 · 总积分 ${Math.round(total).toLocaleString()}` : '积分自动到账 · 未添加账号（账户池添加）', accountCount: ac.length } })(),
-    (() => { const mv = listMarvisAccounts(); const avail = mv.reduce((a, m) => a + (m.wallet?.avail ?? 0), 0); return { id: 'marvis', name: 'Marvis', region: '国内' as const, kind: 'status' as const, statusText: mv.length ? `每日额度自动刷新 · 可用 ${avail >= 10000 ? `${(avail / 10000).toFixed(1)}万` : Math.round(avail)}` : '每日额度自动刷新 · 未添加账号（账户池添加）', accountCount: mv.length } })(),
-  ]
+  // 九平台（654 预览定版）：只列有签到/领取任务的平台；
+  // AutoClaw/Marvis 自动到账、Codex/Antigravity 额度刷新不在积分自动化主页占卡。
+  const cards: PlatformCard[] = CHECKIN_PLATFORMS.map(p => ({
+    id: p.id as string, name: p.name, region: p.regionLabel,
+    kind: (p.id === 'workbuddy' ? 'workbuddy' : 'checkin') as PlatformCard['kind'],
+    statusText: p.id === 'workbuddy'
+      ? `${POINTS_JOBS.filter(j => settings.enabled[j.id]).length}/4 项已开启 · 今日 +${ledger.todayPoints}`
+      : getPlatformEnabled(p.id) ? '每日签到已开启' : '每日签到未开启',
+    accountCount: accountCountOf(p.id),
+  }))
 
   // 详情账号数据（只读状态，不领分）
   useEffect(() => {
@@ -172,14 +172,6 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
 
   const updateSettings = (next: PointsAutoSettings) => { setSettings(next); savePointsSettings(next) }
 
-  const toggleJob = (job: PointsJob, on: boolean) => {
-    // 以最新落盘值为准读-改-写，防陈旧 state 覆盖刚切换的开关
-    const r = togglePointsJobSettings(readPointsSettings(), job, on)
-    if (r.needsConfirm) { setConfirmTasks(true); return }
-    setConfirmTasks(false)
-    updateSettings(r.settings)
-  }
-
   const runJob = async (job: PointsJob) => {
     setRunning(job)
     try {
@@ -193,54 +185,113 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
     }
   }
 
+  const toggleJob = (job: PointsJob, on: boolean) => {
+    // 以最新落盘值为准读-改-写，防陈旧 state 覆盖刚切换的开关
+    const r = togglePointsJobSettings(readPointsSettings(), job, on)
+    if (r.needsConfirm) { setConfirmTasks(true); return }
+    setConfirmTasks(false)
+    updateSettings(r.settings)
+  }
+
   if (!selected) {
+    const last = readLastCheckinRun()
+    const today = checkinRunIsToday(last) ? (last?.items ?? []) : []
+    const failed = today.filter(i => i.outcome === 'error').length
+    const pending = CHECKIN_PLATFORMS.filter(pl => getPlatformEnabled(pl.id) && accountCountOf(pl.id) > 0 && !today.some(i => i.label.startsWith(pl.name))).length
+    const byUnit = new Map<string, number>()
+    byUnit.set('积分', ledger.todayPoints)
+    for (const i of today) {
+      const pl = CHECKIN_PLATFORMS.find(x => i.label.startsWith(x.name))
+      const m = i.message.match(/\+([\d.]+)/)
+      if (pl && m) byUnit.set(pl.unit, (byUnit.get(pl.unit) ?? 0) + Number(m[1]))
+    }
+    const gainText = [...byUnit.entries()].filter(([, v]) => v > 0)
+      .map(([u, v]) => `+${Math.round(v)} ${u}`).join(' · ') || '+0'
+    const CARD_STYLE: Record<string, { short: string; color: string }> = {
+      workbuddy: { short: 'W', color: '#5b8def' },
+      'qoder-cn': { short: 'Q', color: '#3c404c' },
+      'qoder-intl': { short: 'Q', color: '#3c404c' },
+      minimax: { short: 'M', color: '#c0272d' },
+      doubao: { short: '豆', color: '#4a7dd4' },
+      xiaohuanxiong: { short: '小', color: '#7a5af8' },
+      teleagent: { short: '天', color: '#d6455b' },
+      lingxi: { short: 'W', color: '#e03e2d' },
+      dumate: { short: '百', color: '#306eff' },
+    }
+    const compact = (c: PlatformCard): CompactPlatformCard => {
+      const meta = CHECKIN_PLATFORMS.find(p => p.id === c.id)!
+      const joined = c.accountCount > 0
+      const items = today.filter(i => i.label.startsWith(c.name))
+      const failN = items.filter(i => i.outcome === 'error').length
+      const doneN = items.filter(i => i.outcome !== 'error').length
+      const pendN = joined ? Math.max(0, c.accountCount - doneN - failN) : 0
+      const gain = c.id === 'workbuddy' ? ledger.todayPoints
+        : items.reduce((a, i) => a + (Number(i.message.match(/\+([\d.]+)/)?.[1]) || 0), 0)
+      const task = c.id === 'doubao' ? '每日领取' : '每日签到'
+      const autoOn = getPlatformEnabled(meta.id) && getAutoCheckinEnabled()
+      const badge = !joined ? '未添加' : failN > 0 ? '失败' : pendN > 0 ? '待签' : '已接入'
+      const footText = !joined ? null
+        : pendN === 0 && failN === 0 ? '今日已签'
+        : failN > 0 && doneN === 0 ? `${failN} 个失败 · 待重试`
+        : `今日 ${doneN}/${c.accountCount} 已签`
+      return {
+        key: c.id, name: c.name,
+        short: CARD_STYLE[c.id]?.short ?? c.name.slice(0, 1),
+        color: CARD_STYLE[c.id]?.color ?? '#7c3aed',
+        joined, badge,
+        badgeKind: !joined ? 'out' : failN > 0 ? 'fail' : pendN > 0 ? 'todo' : 'in',
+        value: joined ? `+${Math.round(gain)}` : '—',
+        unit: joined ? `今日${meta.unit}` : task,
+        chip: failN > 0 ? `${failN} 失败` : pendN > 0 ? `${pendN} 待签` : undefined,
+        chipKind: failN > 0 ? 'fail' : 'todo',
+        meta: <><b>{c.accountCount}</b> 个账号 · {task}</>,
+        foot: !joined
+          ? <span className="pp-add">＋ 添加账号</span>
+          : <>
+              <span className={`pp-dot ${failN > 0 ? 'fail' : pendN > 0 ? 'todo' : 'ok'}`} />
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{footText}</span>
+              <span className="pp-dim">自动</span>
+              <span onClick={e => e.stopPropagation()} style={{ display: 'inline-flex' }}>
+                <JellyToggle checked={autoOn} onChange={v => {
+                  setPlatformEnabled(meta.id, v); setAutoCheckinEnabled(v); setNonce(n => n + 1)
+                }} />
+              </span>
+            </>,
+        onClick: () => setSelected(c.id),
+      }
+    }
+    const regionCards = cards.filter(c => (region === 'cn') === (c.region === '国内')).map(compact)
     return (
       <ToolShell wide title="积分自动化" desc="" onBack={onBack}>
-        {(() => {
-          const last = readLastCheckinRun()
-          const today = checkinRunIsToday(last) ? (last?.items ?? []) : []
-          const failed = today.filter(i => i.outcome === 'error').length
-          const pending = CHECKIN_PLATFORMS.filter(pl => getPlatformEnabled(pl.id) && accountCountOf(pl.id) > 0 && !today.some(i => i.label.startsWith(pl.name))).length
-          const byUnit = new Map<string, number>()
-          byUnit.set('WorkBuddy 积分', ledger.todayPoints)
-          for (const i of today) {
-            const pl = CHECKIN_PLATFORMS.find(x => i.label.startsWith(x.name))
-            const m = i.message.match(/\+([\d.]+)/)
-            if (pl && m) byUnit.set(`${pl.name} ${pl.unit}`, (byUnit.get(`${pl.name} ${pl.unit}`) ?? 0) + Number(m[1]))
-          }
-          return (
-            <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', border: '1px solid var(--border)', borderRadius: 14, padding: '10px 14px', marginBottom: 16, fontSize: 13 }}>
-              <span>今日收益 <b>{[...byUnit.entries()].filter(([, v]) => v > 0).map(([k, v]) => `${k} +${Math.round(v)}`).join(' · ') || '—'}</b></span>
-              <span>待运行 <b>{pending}</b></span>
-              <span>失败 <b>{failed}</b></span>
-              <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                <input type="checkbox" checked={getAutoCheckinEnabled()} onChange={e => { setAutoCheckinEnabled(e.target.checked); setNonce(n => n + 1) }} />
-                全局自动签到
-              </label>
-              <button className="btn sm primary" disabled={running !== null} onClick={() => {
-                setRunning('all')
-                void runAllCheckins(sessionPwd || undefined)
-                  .then(r => notify(`签到完成：${r.items.filter(i => i.outcome !== 'error').length}/${r.items.length} 成功`))
-                  .catch(e => notify(e instanceof Error ? e.message : '运行失败'))
-                  .finally(() => { setRunning(null); setLedger(readPointsLedger()); setNonce(n => n + 1) })
-              }}>{running === 'all' ? '运行中…' : '立即运行全部'}</button>
-            </div>
-          )
-        })()}
-        {(['国内', '国外'] as const).map(region => (
-          <div key={region} style={{ marginBottom: 18 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10 }}>{region}</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: 12 }}>
-              {cards.filter(c => c.region === region).map(c => (
-                <button key={c.id} type="button" style={cardStyle} onClick={() => setSelected(c.id)}>
-                  <div style={{ fontSize: 15, fontWeight: 600 }}>{c.name}</div>
-                  <div style={{ ...subText, marginTop: 6 }}>{c.statusText}</div>
-                  <div style={{ ...subText, marginTop: 4 }}>{c.accountCount > 0 ? `${c.accountCount} 个账号` : '未添加账号'}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
+        <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', border: '1px solid var(--border)', borderRadius: 14, padding: '10px 14px', marginBottom: 14, fontSize: 13 }}>
+          <span>今日收益 <b>{gainText}</b></span>
+          <span>待运行 <b style={pending ? { color: '#d97706' } : undefined}>{pending}</b></span>
+          <span>失败 <b style={failed ? { color: '#dc2626' } : undefined}>{failed}</b></span>
+          <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+              全局自动签到
+              <JellyToggle checked={getAutoCheckinEnabled()} onChange={v => { setAutoCheckinEnabled(v); setNonce(n => n + 1) }} />
+            </label>
+            <button className="btn sm primary" disabled={running !== null || pending === 0} onClick={() => {
+              setRunning('all')
+              void runAllCheckins(sessionPwd || undefined)
+                .then(r => notify(`签到完成：${r.items.filter(i => i.outcome !== 'error').length}/${r.items.length} 成功`))
+                .catch(e => notify(e instanceof Error ? e.message : '运行失败'))
+                .finally(() => { setRunning(null); setLedger(readPointsLedger()); setNonce(n => n + 1) })
+            }}>{running === 'all' ? '运行中…' : pending > 0 ? '立即运行全部' : '今日已完成'}</button>
+          </span>
+        </div>
+        <PlatformCardSection
+          region={region} onRegion={setRegion}
+          counts={{
+            cn: cards.filter(c => c.region === '国内').length,
+            global: cards.filter(c => c.region === '国外').length,
+          }}
+          joinedCount={regionCards.filter(c => c.joined).length}
+          layout={layout}
+          onLayout={v => { setLayout(v); savePlatformLayout(v) }}
+          cards={regionCards}
+        />
       </ToolShell>
     )
   }
@@ -267,20 +318,23 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
       : []
   const gear = (
     <GearSettings title={card?.name ?? selected}>
+      {['workbuddy', 'marvis', 'autoclaw', 'doubao', 'teleagent', 'lingxi', 'dumate', 'xiaohuanxiong', 'qoder-cn', 'qoder-intl', 'minimax'].includes(selected) && (
+        <PoolModelGearRow platform={selected as PoolCatalogPlatform} sessionPwd={sessionPwd} notify={notify} />
+      )}
       {['workbuddy', 'marvis', 'autoclaw', 'doubao'].includes(selected) && (
         <SettingRow label="分配策略">
-          <select className="input" value={loadStrategyOverride(selected) ?? ''} onChange={e => { const v = e.target.value as PoolStrategy | ''; saveStrategyOverride(selected, v || null); setNonce(n => n + 1) }}>
+          <select className="input" style={{ flex: 1, minWidth: 0 }} value={loadStrategyOverride(selected) ?? ''} onChange={e => { const v = e.target.value as PoolStrategy | ''; saveStrategyOverride(selected, v || null); setNonce(n => n + 1) }}>
             <option value="">继承全局</option>
             {POOL_STRATEGIES.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
           </select>
         </SettingRow>
       )}
-      <SettingRow label="打开 App 后自动签到">
+      <SettingRow label="自动签到">
         <JellyToggle checked={getAutoCheckinEnabled()} onChange={v => { setAutoCheckinEnabled(v); setNonce(n => n + 1) }} />
       </SettingRow>
       {isWb && POINTS_JOBS.map(j => (
         <SettingRow key={j.id} label={`${j.name}时点`}>
-          <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+          <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'nowrap' }}>
             <select value={settings.hours[j.id][0]} onChange={e => {
               const h = Number(e.target.value)
               const hours = j.id === 'travel' ? [h, settings.hours.travel[1] ?? 21] : [h]
@@ -288,7 +342,7 @@ export function PointsAutoTool({ sessionPwd, notify, onBack, onOpenPool, onUnloc
             }} style={{ fontSize: 12.5 }}>
               {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}
             </select>
-            <button className="btn sm ghost" disabled={running !== null} onClick={() => void runJob(j.id)}>
+            <button className="btn sm ghost" disabled={running !== null} onClick={() => void runJob(j.id)} style={{ whiteSpace: 'nowrap' }}>
               {running === j.id ? <Loader2 size={13} className="spin" /> : <Play size={13} />} 立即运行
             </button>
           </span>
